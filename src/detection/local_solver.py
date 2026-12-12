@@ -34,10 +34,17 @@ SEARCH_X = (0.15, 0.85)
 SEARCH_Y = (0.04, 0.50)
 
 
-def _arrow_mask(hsv):
+# The arrows are drawn over whatever is behind them (a pale ghost, a bright sky) and pulse, so on some maps they are
+# less vivid than on others and a strict mask breaks them into pieces. The strict setting is tried first (fewest false
+# arrows), then looser ones.
+THRESHOLDS = ((170, 170), (135, 150), (105, 135))
+
+
+def _arrow_mask(hsv, sat=MIN_SATURATION, val=MIN_VALUE):
     h, s, v = hsv[..., 0], hsv[..., 1], hsv[..., 2]
     hue_ok = (h <= 60) | (h >= 172)          # red .. orange .. yellow .. green
-    return (hue_ok & (s >= MIN_SATURATION) & (v >= MIN_VALUE)).astype(np.uint8)
+    m = (hue_ok & (s >= sat) & (v >= val)).astype(np.uint8)
+    return cv2.morphologyEx(m, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8))   # join the pieces of a broken arrow
 
 
 def _direction(hsv, region):
@@ -75,8 +82,14 @@ def solve(frame, debug=False):
     y0, y1 = int(fh * SEARCH_Y[0]), int(fh * SEARCH_Y[1])
     roi = frame[y0:y1, x0:x1]
     hsv = cv2.cvtColor(roi, cv2.COLOR_BGR2HSV)
-    mask = _arrow_mask(hsv)
+    for sat, val in THRESHOLDS:
+        result = _read(hsv, scale, _arrow_mask(hsv, sat, val), debug)
+        if result:
+            return result
+    return None
 
+
+def _read(hsv, scale, mask, debug):
     n, labels, stats, cents = cv2.connectedComponentsWithStats(mask, connectivity=8)
     hue = hsv[..., 0]
     blobs = []
@@ -88,7 +101,7 @@ def solve(frame, debug=False):
         # A rune arrow has both a green end and a red end; this rejects most other sprites
         blob_hue = hue[labels == i]
         green = np.mean((blob_hue >= 28) & (blob_hue <= 60))
-        red = np.mean((blob_hue <= 12) | (blob_hue >= 172))
+        red = np.mean((blob_hue <= 20) | (blob_hue >= 172))      # orange counts: on a bright background the arrow may not reach red
         if green < MIN_END_FRACTION or red < MIN_END_FRACTION:
             continue
         blobs.append((cents[i][0], cents[i][1], i, area))

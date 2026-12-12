@@ -15,6 +15,7 @@ them the list is built from the book's Key class and SKILL_COOLDOWNS.
 import os
 import re
 import json
+from src.common import chain as chainrules
 
 ROLES = ('Chain', 'Cooldown skill', 'Movement')
 DIR = os.path.join('.settings', 'skills')
@@ -102,15 +103,34 @@ def load(book, module):
     return defaults(module)
 
 
-def save(book, skills, frequent=''):
-    """Writes the list (cleaned) and returns it."""
+def load_chain(book):
+    """The saved chain rules (order, use, after) of BOOK, or [] when none were saved."""
+    try:
+        with open(path(book)) as f:
+            return list(json.load(f).get('chain') or [])
+    except Exception:
+        return []
+
+
+def save(book, skills, frequent='', chain=None):
+    """Writes the list (cleaned) and returns it. CHAIN is the list of chain rules; left out, the saved ones stay."""
     skills = _clean(skills)
+    chain = load_chain(book) if chain is None else [chainrules.clean_entry(e) for e in chain]
     os.makedirs(DIR, exist_ok=True)
     tmp = path(book) + '.tmp'
     with open(tmp, 'w') as f:
-        json.dump({'skills': skills, 'frequent': str(frequent or '').strip().lower()}, f, indent=2)
+        json.dump({'skills': skills, 'frequent': str(frequent or '').strip().lower(), 'chain': chain}, f, indent=2)
     os.replace(tmp, path(book))
     return skills
+
+
+def chain_entries(book, module, skills=None):
+    """The chain rules in order for BOOK: the saved ones merged with the skills that are chain skills now."""
+    if skills is None:
+        skills = load(book, module)[0]
+    ids = [s['id'] for s in skills if s['role'] == 'Chain' and s['enabled'] and s['key']]
+    Key = getattr(module, 'Key', None)
+    return chainrules.merge(load_chain(book), ids, bool(getattr(Key, 'JUMP', '')))
 
 
 def reset(book):
@@ -120,7 +140,7 @@ def reset(book):
         pass
 
 
-def apply(module, skills, frequent=''):
+def apply(module, skills, frequent='', rules=None):
     """Puts SKILLS onto the command book module: Key bindings, SKILL_COOLDOWNS, ATTACK_CHAIN and MOVE_CHAIN.
     Skills that are switched off, have no key, or were removed are not used at all. If no chain skill is left
     the Frequent skill key takes over the chain, and with that empty as well the bot only moves and casts
@@ -153,13 +173,17 @@ def apply(module, skills, frequent=''):
     ordered.update({k: v for k, v in cooldowns.items() if v > 0})
     module.SKILL_COOLDOWNS = ordered
     module.SKILL_CASTS = casts
+    if rules:                                   # the saved order (the chain skills in the order the player set)
+        order = list(dict.fromkeys(e['id'] for e in rules if e['id'] in chain))     # each skill once, in the player's order
+        chain = order + [c for c in chain if c not in order]
     module.ATTACK_CHAIN = tuple(chain)
     module.MOVE_CHAIN = tuple(chain)
+    module.CHAIN_RULES = list(rules or [])      # order, use and after for each chain item (FLASH_JUMP included)
     return chain
 
 
 def apply_saved(book, module):
     skills, frequent = load(book, module)
-    chain = apply(module, skills, frequent)
+    chain = apply(module, skills, frequent, chain_entries(book, module, skills))
     on = sum(1 for s in skills if s['enabled'] and s['key'])
     print(f'[~] Skills for {book}: {on} of {len(skills)} in use; chain = {", ".join(chain) or "none"}')

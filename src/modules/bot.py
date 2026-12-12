@@ -24,7 +24,8 @@ RUNE_BUFF_TEMPLATE = cv2.imread('assets/rune_buff_template.jpg', 0)
 RUNE_SWEEP = (0.0, 0.012, -0.012, 0.024, -0.024, 0.038, -0.038)
 RUNE_RETRY_WAIT = 3.0            # seconds the game makes you wait after a wrong rune answer
 RUNE_ARROW_WAIT = 3.5            # seconds to wait, after pressing Interact, for the four arrows to show up
-RUNE_ARROW_SETTLE = 0.45         # the same four arrows must be seen for this long before they are entered
+RUNE_ARROW_SETTLE = 0.3          # the same four arrows must be seen for this long before they are entered
+RUNE_BUFF_POLLS = 14             # looks for the buff every 0.2 s (after 0.8 s) and clicks it as soon as it shows
 RUNE_ARROW_GAP = 0.12            # seconds between the arrow keys, so the game never drops one
 
 # Folder for saving frames when rune detection fails (project root)
@@ -323,12 +324,12 @@ class Bot(Configurable):
             if i > 0:
                 # The last try found no arrows: shift a little along the platform and try again
                 self.command_book['adjust'](self.rune_pos[0] + off, self.rune_pos[1]).execute()
-            time.sleep(0.4)
+            time.sleep(0.15 if i == 0 else 0.4)       # first try: the position was just checked three times
             print(f"[rune] pressing Interact key '{self.config['Interact']}' "
                   f"at player={config.player_pos[0]:.3f},{config.player_pos[1]:.3f} "
                   f"rune={self.rune_pos[0]:.3f},{self.rune_pos[1]:.3f} offset={off:+.3f}")
             press(self.config['Interact'], 1, down_time=0.2)        # Inherited from Configurable
-            time.sleep(0.4)
+            time.sleep(0.15)
             rune_frame = config.capture.frame
             cooldown = getattr(config, 'rune_cooldown', None)
             if cooldown is not None and cooldown.on_interact(rune_frame):
@@ -346,9 +347,12 @@ class Bot(Configurable):
                 for arrow in solution:
                     press(arrow, 1, down_time=0.1)
                     time.sleep(RUNE_ARROW_GAP)
-                time.sleep(3)
-                for _ in range(3):
-                    time.sleep(0.3)
+                time.sleep(0.8)
+                for _ in range(RUNE_BUFF_POLLS):
+                    time.sleep(0.2)
+                    if not config.enabled:
+                        config.attack_paused = False
+                        return
                     frame = config.capture.frame
                     rune_buff = utils.multi_match(frame[:frame.shape[0] // 8, :],
                                                  RUNE_BUFF_TEMPLATE,

@@ -8,6 +8,7 @@ from src.gui import theme
 from src.gui.keybox import KeyBox
 from src.gui.interfaces import LabelFrame, Frame
 from src.gui.settings.bindings import label
+from src.gui.settings.chain_window import open_chain
 
 NO_COOLDOWN = '—'
 CHAIN_FIRST = 'Chain'
@@ -43,6 +44,18 @@ class SkillsModel:
         if frequent is not None:
             self.frequent = frequent
             self.skills = skilldata.save(self.book, self.skills, frequent)
+        command_book = getattr(config.bot, 'command_book', None)
+        if command_book is not None:
+            command_book.apply_skills()
+
+
+    def chain_entries(self):
+        """The chain rules in order (see src/common/chain.py) for the skills that are chain skills now."""
+        return skilldata.chain_entries(self.book, self.module, self.skills)
+
+    def save_chain(self, entries):
+        """Saves the chain order / use / after and applies it to the command book at once."""
+        self.skills = skilldata.save(self.book, self.skills, self.frequent, chain=entries)
         command_book = getattr(config.bot, 'command_book', None)
         if command_book is not None:
             command_book.apply_skills()
@@ -160,7 +173,7 @@ class Skills(LabelFrame):
         self.rows = []
         self._next = 1
         self.add_info('Chain skills are pressed back to back, to attack and to travel. Cooldown skills are cast '
-                      'as soon as they are ready; Casts is how many times the key is pressed each time (some skills can be cast '
+                      'as soon as they are ready; the Chain order button sets the order, how often and when (after what) each chain skill is used; Casts is how many times the key is pressed each time (some skills can be cast '
                       'several times before their cooldown starts: add a few extra, since not every press goes through). Movement keys (Jump, Rope Lift) are what MapleAI uses to '
                       'get around.\n\nRemove a skill or untick it and MapleAI simply uses the others more. '
                       'Click a Key box and press a key; the x (or Backspace / Delete) clears it.')
@@ -202,6 +215,9 @@ class Skills(LabelFrame):
         self.add_button = theme.BubbleButton(bar_row, '+  Add skill', command=self.add_skill, kind='soft',
                                              width=130, height=34)
         self.add_button.pack(side=tk.LEFT)
+        self.chain_button = theme.BubbleButton(bar_row, 'Chain order', command=lambda: open_chain(self, self.model),
+                                               kind='soft', width=130, height=34)
+        self.chain_button.pack(side=tk.LEFT, padx=(8, 0))
         self.save_button = theme.BubbleButton(bar_row, 'Save skills', command=self.save, kind='primary',
                                               width=150, height=34)
         self.save_button.pack(side=tk.RIGHT)

@@ -95,6 +95,13 @@ class GUI:
         self.show_toast('New routine', 'The routine is cleared. Fresh points are placed on the map when you press Start.', 4)
         print('[~] New routine (hotkey)')
 
+    def toggle_log_popup(self):
+        """The 'Activity log popup' key (on the window's own thread): the log as its own small window, on or off."""
+        if getattr(self, 'log_popup', None) is None:
+            from src.gui.log_popup import LogPopup
+            self.log_popup = LogPopup(self)
+        self.log_popup.toggle()
+
     def request_compact_toggle(self):
         """Called from the keyboard thread: Tk must only be touched on its own thread, so the request is
         picked up by the window a moment later."""
@@ -430,6 +437,8 @@ class GUI:
         nav = e.widget
         nav.nametowidget(nav.select()).focus()      # Focus the current Tab
         self.tabs.refresh()
+        if getattr(self, 'log_popup', None) is not None:
+            self.log_popup.sync()                   # the View page has the log itself: the popup steps aside there
 
     def start(self):
         """Starts the GUI as well as any scheduled functions."""

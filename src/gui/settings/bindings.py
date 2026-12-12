@@ -39,13 +39,16 @@ class Controls(LabelFrame):
                       'MapleAI presses to activate a rune. All of these need a key except Compact mode, '
                       'which switches the small window on and off and works while the game is in front. '
                       'New routine does the same as File > New Routine: it clears the points of this map, and '
-                      'new ones are placed when you press Start.\n\n'
-                      'Leave Compact mode or New routine empty to turn its key off.')
+                      'new ones are placed when you press Start. Activity log popup opens the log as its own small window '
+                      'that you can copy from (the key closes it again; it steps aside while the View page is '
+                      'showing).\n\n'
+                      'Leave Compact mode, New routine or Activity log popup empty to turn its key off.')
         rows = (('Start / stop', config.listener, 'Start/stop', False),
                 ('Record position', config.listener, 'Record position', False),
                 ('Interact (NPC / Gather)', config.bot, 'Interact', False),
                 ('Compact mode', config.listener, 'Compact mode', True),
-                ('New routine', config.listener, 'New routine', True))
+                ('New routine', config.listener, 'New routine', True),
+                ('Activity log popup', config.listener, 'Log popup', True))
         grid = Frame(self)
         grid.pack(fill='both', expand=True)
         grid.columnconfigure((0, 1), weight=1, uniform='c')

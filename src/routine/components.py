@@ -15,6 +15,15 @@ def rune_interrupt():
     return bool(b is not None and getattr(b, 'rune_active', False) and not getattr(b, 'rune_claiming', False))
 
 
+LEVEL_SLACK = 0.15          # a point counts as reached when the character is within this much of its height
+MISSED_FIGHT = 3.0          # seconds of fighting at a point whose level was not reached (instead of the full rotation)
+ZONE_TIME = 3.0             # auto routine: how long one zone is fought at while sweeping a platform (seconds)
+SMALL_LEVEL = 0.11          # auto routine: a height difference below this is no level change (ledges, hops)
+NEAR_ENOUGH = 0.12         # auto routine: on the point's level and this close counts as there (the fight roams anyway)
+BLOCK_AFTER = 5             # missed this many times in a row: skip the point for a while ...
+BLOCK_TIME = 45.0           # ... this many seconds
+
+
 #################################
 #       Routine Components      #
 #################################
@@ -67,6 +76,14 @@ class Component:
         return ', '.join(arr)
 
 
+def _near(location):
+    """Auto routine only: already on the point's level and close enough to it, so no travelling (the fight roams
+    around here anyway). A hand-made routine keeps its exact positions."""
+    return bool(settings.skill_rotation_mode
+                and abs(config.player_pos[1] - location[1]) <= LEVEL_SLACK
+                and abs(config.player_pos[0] - location[0]) <= NEAR_ENOUGH)
+
+
 class Point(Component):
     """Represents a location in a user-defined routine."""
 
@@ -86,9 +103,24 @@ class Point(Component):
     def main(self):
         """Executes the set of actions associated with this Point."""
 
-        if self.counter == 0:
-            move = config.bot.command_book['move']
-            move(*self.location).execute()
+        if self.counter == 0 and self._blocked():
+            pass                        # could not be reached the last few times: left alone for a while
+        elif self.counter == 0 and not rune_interrupt() and self._stay_here():
+            # Still worth fighting on this platform: sweep to its next zone (the one not visited for the longest)
+            # and fight there briefly, instead of pacing back and forth around one spot
+            spot = self._next_zone_here()
+            if spot is not None and not _near(spot.location):
+                config.bot.command_book['move'](*spot.location).execute()
+            if not rune_interrupt():
+                SkillRotation(duration=min(settings.skill_rotation_duration, ZONE_TIME)).execute()
+        elif self.counter == 0:
+            if not _near(self.location):
+                move = config.bot.command_book['move']
+                move(*self.location).execute()
+            on_level = abs(config.player_pos[1] - self.y) <= LEVEL_SLACK
+            if config.enabled and not rune_interrupt():
+                self._note_arrival(on_level)
+            self.visited_at = time.time()
             if rune_interrupt():
                 pass                    # a rune appeared: skip the rest of this point and go to the rune
             elif self.adjust:
@@ -97,13 +129,67 @@ class Point(Component):
             if rune_interrupt():
                 pass
             elif settings.skill_rotation_mode:
-                SkillRotation(duration=settings.skill_rotation_duration).execute()
+                # Not on this point's level (the climb or drop did not work): only a short fight here, then on
+                SkillRotation(duration=settings.skill_rotation_duration if on_level
+                              else min(settings.skill_rotation_duration, MISSED_FIGHT)).execute()
             else:
                 for command in self.commands:
                     if rune_interrupt():
                         break
                     command.execute()
         self._increment_counter()
+
+    def _next_zone_here(self):
+        """Another point on the level the character is on, the one visited the longest ago (never-visited first, a
+        little random among equals). Points right where the character stands only if there is no other."""
+        x, y = config.player_pos
+        points = [c for c in (getattr(config.routine, 'sequence', None) or [])
+                  if isinstance(c, Point) and c is not self and abs(c.y - y) <= LEVEL_SLACK and not c._blocked()]
+        if not points:
+            return None
+        far = [c for c in points if abs(c.x - x) > 0.08] or points
+        spot = min(far, key=lambda c: (getattr(c, 'visited_at', 0.0), random.random()))
+        spot.visited_at = time.time()
+        return spot
+
+    def _stay_here(self):
+        """Auto routine: a point on another level is not travelled to straight away. The command book says how long
+        the current platform is worth (dwell_time: bigger platform, more monsters); until that time is used up the
+        character keeps fighting here, and the point is visited afterwards."""
+        if not settings.skill_rotation_mode or abs(config.player_pos[1] - self.y) <= LEVEL_SLACK:
+            return False
+        fn = getattr(getattr(getattr(config.bot, 'command_book', None), 'module', None), 'dwell_time', None)
+        if fn is None:
+            return False
+        now = time.time()
+        key = round(config.player_pos[1] / 0.1)
+        d = config.__dict__.setdefault('dwell', {})
+        if d.get('key') != key:
+            d.update(key=key, since=now, budget=float(fn(config.player_pos)))
+            print(f'[routine] staying on this platform for about {d["budget"]:.0f}s before moving on')
+        return now - d['since'] < d['budget']
+
+    def _blocked(self):
+        """True while this point is being left alone because the character could not get to its level several times
+        in a row. Never when every point is blocked (then there is nothing better to do than keep trying)."""
+        if time.time() >= getattr(self, 'blocked_until', 0.0):
+            return False
+        points = [c for c in (getattr(config.routine, 'sequence', None) or []) if isinstance(c, Point)]
+        return any(time.time() >= getattr(p, 'blocked_until', 0.0) for p in points if p is not self)
+
+    def _note_arrival(self, on_level):
+        """Counts how many times in a row the character did not reach this point's level; after BLOCK_AFTER misses
+        the point is skipped for BLOCK_TIME seconds, so MapleAI does not keep fighting on the wrong platform."""
+        if on_level:
+            self.misses = 0
+            return
+        self.misses = getattr(self, 'misses', 0) + 1
+        print(f'[routine] did not reach the height of {self.location} (character at y={config.player_pos[1]:.3f}), '
+              f'miss {self.misses} of {BLOCK_AFTER}')
+        if self.misses >= BLOCK_AFTER:
+            self.blocked_until = time.time() + BLOCK_TIME
+            self.misses = 0
+            print(f'[routine] could not reach {self.location} {BLOCK_AFTER} times: skipping it for {BLOCK_TIME:.0f}s')
 
     @utils.run_if_enabled
     def _increment_counter(self):
@@ -315,7 +401,7 @@ class Move(Command):
             global_error = utils.distance(config.player_pos, self.target)
             while config.enabled and counter > 0 and not rune_interrupt() and \
                     local_error > settings.move_tolerance and \
-                    global_error > settings.move_tolerance:
+                    global_error > settings.move_tolerance and not _near(self.target):
                 if toggle:
                     d_x = point[0] - config.player_pos[0]
                     if abs(d_x) > settings.move_tolerance / math.sqrt(2):
@@ -324,8 +410,11 @@ class Move(Command):
                         else:
                             key = 'right'
                         self._new_direction(key)
-                        # Occasional jump during horizontal movement to avoid getting stuck on ladders
-                        if random.random() < 0.3:
+                        # A jump during horizontal movement only when the character is not getting anywhere (stuck on a
+                        # ladder, a step): a random hop would eat a chained skill and throw off the height reading
+                        stuck = abs(config.player_pos[0] - getattr(self, '_last_x', -1.0)) < 0.003
+                        self._last_x = config.player_pos[0]
+                        if stuck and random.random() < 0.5:
                             jump_key = getattr(
                                 getattr(getattr(config.bot, 'command_book', None), 'module', None), 'Key', None
                             )
@@ -341,7 +430,8 @@ class Move(Command):
                             time.sleep(0.15)
                 else:
                     d_y = point[1] - config.player_pos[1]
-                    if abs(d_y) > settings.move_tolerance / math.sqrt(2):
+                    small = SMALL_LEVEL if settings.skill_rotation_mode else 0.0     # a ledge or a hop is not a level
+                    if abs(d_y) > max(settings.move_tolerance / math.sqrt(2), small):
                         if d_y < 0:
                             # Go up: rope lift only (step('up') uses rope lift in command book, no up key)
                             if self.prev_direction:
@@ -351,7 +441,9 @@ class Move(Command):
                             step('up', point)
                         else:
                             key = 'down'
-                            self._new_direction(key)
+                            if self.prev_direction:         # never hold Down while travelling (it lays the character
+                                key_up(self.prev_direction)  # flat); the command book's drop presses it with the jump
+                                self.prev_direction = ''
                             step(key, point)
                         if settings.record_layout:
                             config.layout.add(*config.player_pos)

@@ -13,10 +13,11 @@ import random
 import collections
 import threading
 from src.routine.components import Command
+from src.common import chain as chainrules
 from src.common.vkeys import press, key_down, key_up
 
 BUILD = 'chain-v23 (distance-scaled taps, no drop after a climb)'
-print(f'[thunder_breaker] build loaded: {BUILD}')
+print(f'[thunder_breaker] build loaded: {BUILD}  + chain rules, flash jump in the chain, checked level changes (update 68)')
 
 
 def _clear_stale_saved_keys():
@@ -207,6 +208,8 @@ try:
         CHAIN_WHILE_MOVING = bool(_saved_combat['chain_while_moving'])
 except Exception:
     pass
+ROAM_WIDE = 0.30             # on a wide platform the character roams this far from the waypoint (never past the platform's ends)
+PLATFORM_END_MARGIN = 0.03   # ... and stays this far in from the end of the platform
 ROAM_RANGE = 0.07            # while fighting, turn around after drifting this far from the waypoint (0-1 minimap units)
 TURN_TIME = (0.7, 1.6)       # also turn around at random every this many seconds (min, max), so it isn't predictable
 ROPE_WAIT = (1.2, 2.2)       # longest wait after Rope Lift (it normally returns sooner, once the character stops)
@@ -250,13 +253,23 @@ def _throttle(wait=True):
         time.sleep(delay)
 
 
+_last_press = [0.0]              # when a skill key was last pressed (the game ignores keys while a skill animates)
+
+
 def _cast(name):
     """Presses the skill whose Key attribute is NAME, with human-like random timing.
     While a rune is up nothing is cast at all: the bot is busy getting to the rune."""
     if _precise():
         return
+    if name == 'JUMP':                      # "Jump" switched to a Chain skill in Settings: it chains as a flash jump
+        _throttle()
+        _flash_jump()
+        _last_press[0] = _last_flash[0] = time.time()
+        return
     _throttle()
     press(getattr(Key, name), 1, down_time=_hold(), up_time=_gap())
+    _last_press[0] = time.time()
+    _count('cast', name)
     if random.random() < PAUSE_CHANCE:
         time.sleep(random.uniform(*PAUSE_TIME))
 
@@ -284,12 +297,89 @@ def _flash_jump(up=False):
         time.sleep(random.uniform(0.03, 0.06))
     try:
         _throttle()
-        press(Key.JUMP, 1, down_time=_hold(), up_time=random.uniform(*FLASH_GAP))
-        _throttle(wait=False)       # the second press has to follow right away, or it is no flash jump
-        press(Key.JUMP, 1, down_time=_hold(), up_time=0.03)
+        if getattr(config, 'tb_air', 0):    # already in the air (a drop, a lift): one press is the flash jump
+            press(Key.JUMP, 1, down_time=_hold(), up_time=0.03)
+        else:
+            press(Key.JUMP, 1, down_time=_hold(), up_time=random.uniform(*FLASH_GAP))
+            _throttle(wait=False)       # the second press has to follow right away, or it is no flash jump
+            press(Key.JUMP, 1, down_time=_hold(), up_time=0.03)
     finally:
         if up:
             key_up('up')
+    _planner.note_flash()
+
+
+FLASH_GAP_MIN = 1.5           # at least this many seconds between two flash jumps of the chain
+FLASH_DIST = 0.11             # about how far (minimap fraction) one flash jump carries the character sideways
+EDGE_NEAR = 0.05              # "at the edge" of a platform: this close to its end (minimap fraction)
+_last_flash = [0.0]
+CHAIN_RULES = []              # set by the Settings > Skills > Chain order window (see src/common/chain.py)
+_planner = chainrules.Planner()
+
+
+def _direction_held():
+    """True while the character is being walked in a direction (the bot holds the key; a flash jump needs it)."""
+    return bool(config.enabled and time.time() - config.tb_facing[1] < 1.2)
+
+
+_flash_note = [0.0]
+
+
+def _flash_block_reason():
+    """Why a flash jump from the chain cannot be made right now (None when it can)."""
+    if not _direction_held():
+        return 'no direction key is being held'
+    if time.time() - _last_flash[0] < FLASH_GAP_MIN:
+        return 'the last flash jump was too recent'
+    d = config.tb_facing[0]
+    x, y = config.player_pos
+    w = _walls()
+    end = x + (FLASH_DIST if d == 'right' else -FLASH_DIST)
+    if end > w['R'] - 0.02 or end < w['L'] + 0.02:
+        return 'it would run into the wall'
+    span = _platform_span((x, y))
+    if span is not None and not (span[0] + 0.02 <= end <= span[1] - 0.02):
+        return 'it would carry the character off the platform'
+    return None
+
+
+def _flash_possible():
+    """A flash jump from the chain: only while walking in a direction, not into a wall and not off the platform.
+    When one is chosen but cannot be made, the reason is printed (at most every 5 seconds)."""
+    reason = _flash_block_reason()
+    if reason is not None and DEBUG and time.time() - _flash_note[0] > 5:
+        _flash_note[0] = time.time()
+        print(f'[thunder_breaker] flash jump skipped: {reason}')
+    return reason is None
+
+
+def _chain_entries():
+    """The chain items in the player's order. Skills that are in the chain but have no rule yet follow, and when
+    the chain is only the Frequent key it is the single item."""
+    rules = [dict(e) for e in CHAIN_RULES if e['id'] == chainrules.FLASH_JUMP or e['id'] in ATTACK_CHAIN]
+    have = {e['id'] for e in rules}
+    return rules + [{'id': n, 'use': 'Always', 'after': [], 'unless': []} for n in ATTACK_CHAIN if n not in have]
+
+
+def _flash_off_edge(target):
+    """Travelling to a point on another level, right at the end of the platform in the direction of travel: a flash
+    jump (with Up held when the point is higher) carries the character off the edge and clear of platforms above."""
+    if time.time() - _last_flash[0] < 0.8:
+        return False
+    x, y = config.player_pos
+    dy = target[1] - y
+    if abs(dy) < 0.06:
+        return False
+    span = _platform_span((x, y))
+    if span is None:
+        return False
+    toward = 1 if target[0] > x else -1
+    edge = span[1] if toward > 0 else span[0]
+    if abs(edge - x) > EDGE_NEAR or (target[0] - x) * toward < 0.03:
+        return False
+    _flash_jump(up=dy < 0)
+    _last_flash[0] = _last_press[0] = time.time()
+    return True
 
 
 def _rune_interrupt():
@@ -320,6 +410,27 @@ class _NoAttack:
         return False
 
 
+GROUND_ONLY = ('TIDAL_CRASH',)    # skills that need the character to touch the ground (everything else works in the air)
+
+
+class _AirOnly:
+    """Inside a _NoAttack block: lets the background chain carry on while the character is in the air (a drop, a rope
+    lift), minus the skills that need the ground. The pause comes back when the block ends."""
+
+    def __enter__(self):
+        self.armed = getattr(config, 'tb_pause', 0) > 0
+        if self.armed:
+            config.tb_pause -= 1
+            config.tb_air = getattr(config, 'tb_air', 0) + 1
+        return self
+
+    def __exit__(self, *exc):
+        if self.armed:
+            config.tb_air = max(0, getattr(config, 'tb_air', 1) - 1)
+            config.tb_pause = getattr(config, 'tb_pause', 0) + 1
+        return False
+
+
 def _moving_pause():
     """True while the bot is travelling and "chain while moving" is switched off."""
     return bool(not CHAIN_WHILE_MOVING and getattr(config, 'moving', False))
@@ -332,7 +443,9 @@ def _attack_active():
                 and not getattr(config, 'tb_pause', 0) and not getattr(config, 'attack_paused', False))
 
 
-COOLDOWNS_PER_PASS = 3          # at most this many ready cooldown skills are cast between two chain passes
+COOLDOWNS_PER_PASS = 1          # at most this many ready cooldown skills are cast between two chain passes
+COOLDOWN_SPACING = 1.6          # and at least this long (seconds) of chaining between two of them
+_last_cooldown = [0.0]
 
 
 def _cooldown_tracker():
@@ -386,6 +499,7 @@ def _press_cooldown_skill(name, extra=False, repeat=False, chained=False):
         return False
     _throttle()
     press(getattr(Key, name), SKILL_PRESS_COUNTS.get(name, 1), down_time=random.uniform(*CAST_HOLD), up_time=_gap())
+    _last_press[0] = time.time()
     if repeat or chained:
         time.sleep(random.uniform(*CHARGE_GAP))
     else:
@@ -447,12 +561,15 @@ def _cast_ready_cooldowns():
             _recasts[name] = [time.time() + RECAST_AFTER, left - 1]
             if _press_cooldown_skill(name, extra=True):
                 print(f'[thunder_breaker] pressed {name} again (in case the first press was lost)')
+    if time.time() - _last_cooldown[0] < COOLDOWN_SPACING:
+        return                                  # the chain gets its time first; the skills that are ready wait a moment
     ready = [k for k in tracker.get_available() if SKILL_COOLDOWNS.get(k, 0) > 0 and getattr(Key, k, '')]
     random.shuffle(ready)
     for name in ready[:COOLDOWNS_PER_PASS]:
         if _stop_casting():
             return
         tracker.record_used(name)           # claimed first, so SkillRotation does not cast it a second time
+        _last_cooldown[0] = time.time()
         if SKILL_CASTS.get(name, 1) > 1:
             _casts_left[name] = SKILL_CASTS[name]
             if _run_casts(name) is False:
@@ -465,20 +582,34 @@ def _cast_ready_cooldowns():
 
 
 def _attacker_chain():
-    """One pass of the background loop: the cooldown skills that are ready, then ATTACK_CHAIN, stopping between
-    casts if a pause was requested."""
+    """One pass of the background loop: the cooldown skills that are ready, then one pass of the chain as the player
+    set it up (order, how often, after what), stopping between casts if a pause was requested."""
     _cast_ready_cooldowns()
     if not ATTACK_CHAIN:            # every chain skill was removed or switched off: nothing to chain, just wait
         time.sleep(0.1)
         return
-    for name in ATTACK_CHAIN:
+    plan = _planner.plan(_chain_entries(), set(ATTACK_CHAIN) | {chainrules.FLASH_JUMP},
+                         can=lambda sid: sid != chainrules.FLASH_JUMP or _flash_possible())
+    if not plan:
+        time.sleep(0.05)
+        return
+    for name in plan:
         if (not config.enabled or getattr(config, 'tb_pause', 0)
                 or getattr(config, 'attack_paused', False) or _precise() or _moving_pause()):
             return
-        _cast(name)
+        if getattr(config, 'tb_air', 0) and name in GROUND_ONLY:
+            continue                            # in the air: Tidal Crash needs the ground (everything else, flash jump included, is fine)
+        if name == chainrules.FLASH_JUMP:
+            _throttle()
+            if DEBUG:
+                print('[thunder_breaker] flash jump (chain)')
+            _flash_jump()
+            _last_flash[0] = _last_press[0] = time.time()
+        else:
+            _cast(name)
 
 
-STUCK_AFTER = 2.0       # seconds without any movement (while attacking) before it counts as stuck on a rope
+STUCK_AFTER = 3.5       # seconds without any movement (while attacking) before it counts as stuck on a rope
 config.tb_watch = getattr(config, 'tb_watch', None) or {'pos': (0.0, 0.0), 't': time.time()}
 
 
@@ -604,6 +735,25 @@ def _roam_limits(anchor):
     return lo, hi
 
 
+_stats = {'t': time.time(), 'cast': {}, 'idle': {}}
+
+
+def _count(kind, what):
+    d = _stats[kind]
+    d[what] = d.get(what, 0) + 1
+
+
+def _report_stats():
+    """Every 6 s while running: how many chain casts were made and why the chain was held back (for the log)."""
+    if time.time() - _stats['t'] < 6.0:
+        return
+    casts, idle = _stats['cast'], _stats['idle']
+    if config.enabled and DEBUG and (casts or idle):
+        print('[thunder_breaker] chain 6s: ' + (', '.join(f'{k} x{v}' for k, v in sorted(casts.items())) or 'no casts')
+              + ' | held back: ' + (', '.join(f'{k} {v * 0.05:.1f}s' for k, v in sorted(idle.items())) or 'never'))
+    _stats.update(t=time.time(), cast={}, idle={})
+
+
 def _attacker():
     """Background loop: chains ATTACK_CHAIN whenever the bot is enabled, so the character is hitting
     (and dashing with Tidal Crash) all the time instead of only when it stands on a waypoint."""
@@ -611,6 +761,7 @@ def _attacker():
         try:
             _watch_stuck()
             _learn_walls()
+            _report_stats()
             if not config.enabled:
                 config.attack_paused = False
                 time.sleep(0.1)
@@ -619,6 +770,8 @@ def _attacker():
             fn = getattr(config, 'tb_attack_fn', None)
             if (module is None or not hasattr(module, 'BUILD') or fn is None or _precise() or _moving_pause()
                     or getattr(config, 'tb_pause', 0) or getattr(config, 'attack_paused', False)):
+                _count('idle', 'rune' if _precise() else 'level change/aim' if getattr(config, 'tb_pause', 0)
+                       else 'paused' if getattr(config, 'attack_paused', False) else 'other')
                 time.sleep(0.05)
                 continue
             fn()
@@ -639,10 +792,10 @@ if not (getattr(config, 'tb_thread', None) and config.tb_thread.is_alive()):
 ROPE_ALIGN_TOL = 0.02
 
 
-def _settle(min_wait=0.1, max_wait=1.0, eps=0.007, stable=2):
+def _settle(min_wait=0.1, max_wait=1.0, eps=0.007, stable=2, force=False):
     """Waits until the player stops moving on the minimap (or MAX_WAIT passes), so the next step
     starts from where the character really is instead of a stale position."""
-    if not _precise():
+    if not _precise() and not force:
         time.sleep(min(min_wait, 0.1))      # no rune: do not wait around, keep chaining
         return
     t0 = time.time()
@@ -663,6 +816,8 @@ def _settle(min_wait=0.1, max_wait=1.0, eps=0.007, stable=2):
 
 def _walk_to_x(target_x, tol=ROPE_ALIGN_TOL, timeout=1.5):
     """Walks left or right until the player is within TOL of TARGET_X on the minimap."""
+    if not _precise():
+        return _walk_to_x_inner(target_x, max(tol, 0.03), min(timeout, 1.2))   # no rune: the chain keeps going
     with _NoAttack():
         return _walk_to_x_inner(target_x, tol, timeout)
 
@@ -724,9 +879,78 @@ def _rope_aim(target):
 LEVEL_TOL = 0.05              # within this of the rune's height counts as being on its platform
 
 
-def _line_up_for_vertical(target):
+DROP_EDGE_MARGIN = 0.02       # a drop aims at least this far in from the edge of the platform it should land on
+_span_cache = {}
+
+
+def _platform_span(target):
+    """(left, right) edge, as minimap fractions, of the platform the rune stands on, read from the live minimap; None
+    when it cannot be told. The rune sits a few pixels above the surface it stands on. Platforms already looked at
+    are remembered for 30 s, so a character walking along one is not measured again at every step."""
+    now = time.time()
+    tx, ty = target
+    for (cx, cy), (span, t0) in list(_span_cache.items()):
+        if now - t0 < 30 and span is not None and abs(cy - ty) < 0.02 and span[0] - 0.01 <= tx <= span[1] + 0.01:
+            return span
+    key = (round(tx, 2), round(ty, 2))
+    hit = _span_cache.get(key)
+    if hit is not None and now - hit[1] < 3:             # a place with no platform found: do not look again at once
+        return hit[0]
+    span = None
+    try:
+        import cv2
+        from src.map.waypoints_from_map import _find_surfaces
+        live = getattr(config.capture, 'minimap', None)
+        mm = live.get('minimap') if isinstance(live, dict) else None
+        if mm is None:
+            mm = config.capture.get_minimap_from_frame(config.capture.frame)
+        if mm is not None and mm.ndim == 3 and mm.shape[2] == 4:
+            mm = cv2.cvtColor(mm, cv2.COLOR_BGRA2BGR)
+        if mm is not None and mm.shape[0] >= 20 and mm.shape[1] >= 40:
+            h, w = mm.shape[:2]
+            py, px = ty * h, tx * w
+            best, best_d = None, 1e9
+            for p in _find_surfaces(mm):
+                if not (py - 3 <= p['top'] <= py + 14):
+                    continue
+                if p['x0'] - 3 > px or p['x1'] + 3 < px:
+                    continue
+                d = abs(p['top'] - (py + 4))
+                if d < best_d:
+                    best, best_d = p, d
+            if best is not None:
+                span = (best['x0'] / w, (best['x1'] + 1) / w)
+    except Exception as e:
+        if DEBUG:
+            print(f'[thunder_breaker] could not read the rune platform: {e}')
+    if len(_span_cache) > 24:
+        _span_cache.clear()
+    _span_cache[key] = (span, now)
+    return span
+
+
+def _drop_aim(target, tries=0):
+    """Where to stand for a drop onto the rune's platform: the rune's x, pulled in from the platform's edge (a drop
+    that starts beside the platform falls past it, to the level below). The last bit is walked after landing."""
+    span = _platform_span(target)
+    if span is None:
+        return target[0]
+    margin = DROP_EDGE_MARGIN * (1 + min(tries, 3))
+    lo, hi = span[0] + margin, span[1] - margin
+    if lo >= hi:
+        return (span[0] + span[1]) / 2
+    return min(max(target[0], lo), hi)
+
+
+def _line_up_for_vertical(target, down=False):
     """Before a Rope Lift or a drop towards a rune: line up with it, or after a miss a little to the side."""
     aim, tries = _rope_aim(target)
+    if down and _precise():
+        ax = _drop_aim(target, tries)
+        if abs(ax - config.player_pos[0]) > 0.012:
+            _walk_to_x(ax, tol=0.01)
+        _settle(0.05, 0.5)                              # stand still before dropping
+        return
     if tries == 0:
         if abs(target[0] - config.player_pos[0]) > ROPE_ALIGN_TOL:
             _walk_to_x(target[0])
@@ -746,69 +970,223 @@ def _note_level(target, moved):
         _rope_try['n'] += 1
 
 
+LIFT_EDGE_MARGIN = 0.015      # a Rope Lift is aimed at least this far in from the edge of the platform above
+TRANSITION_TRIES = 4          # a level change is tried this many times (each a bit differently) before giving up
+LEVEL_STEP_MIN = 0.11          # a level change is only made when the target is at least this far above / below once standing still
+FALL_MIN = 0.012              # the character has started to fall once it is this much lower than before
+
+
+def _quiet(wait=0.3):
+    """Waits for the skill that was cast last to finish animating (a key pressed during it is ignored by the game)."""
+    gap = time.time() - _last_press[0]
+    if gap < wait:
+        time.sleep(min(wait, wait - gap))
+
+
+def _lift_aim(target, attempt):
+    """Where to stand for a Rope Lift: right under the part of the platform above that is closest to the target.
+    Each retry shifts a little to one side, then the other, so a lift that missed the platform's edge or a gap in
+    it tries somewhere else."""
+    span = _platform_span(target)
+    x = target[0]
+    if span is not None:
+        lo, hi = span[0] + LIFT_EDGE_MARGIN, span[1] - LIFT_EDGE_MARGIN
+        x = (span[0] + span[1]) / 2 if lo >= hi else min(max(x, lo), hi)
+        if attempt:
+            x += (1 if attempt % 2 else -1) * 0.03 * ((attempt + 1) // 2)
+            if lo < hi:
+                x = min(max(x, lo), hi)
+    elif attempt:
+        x += (1 if attempt % 2 else -1) * ROPE_SIDE_STEP * ((attempt + 1) // 2)
+    return x
+
+
+def _await_lift_window(target, attempt, timeout=2.5):
+    """Instead of stopping to line up for a Rope Lift, lets the chain carry on (with the direction key held towards the
+    platform above) and picks the moment the character is already under it: True once it is, False after TIMEOUT
+    seconds (then the usual lining up takes over). Nothing is paused until the lift itself."""
+    span = _platform_span(target)
+    ax = _lift_aim(target, attempt)
+    lo, hi = ((span[0] + LIFT_EDGE_MARGIN, span[1] - LIFT_EDGE_MARGIN) if span is not None and not attempt
+              else (ax - 0.02, ax + 0.02))
+    if lo >= hi:
+        lo, hi = ax - 0.02, ax + 0.02
+    t0, held = time.time(), None
+    try:
+        while config.enabled and time.time() - t0 < timeout and not _rune_interrupt_for_travel():
+            x = config.player_pos[0]
+            if lo <= x <= hi:
+                return True
+            want = 'right' if x < lo else 'left'
+            if want != held:
+                if held:
+                    key_up(held)
+                key_down(want)
+                held = want
+            time.sleep(0.03)
+    finally:
+        if held:
+            key_up(held)
+    return False
+
+
+def _go_up(target):
+    """Gets up to the platform above. Waits for the last skill to finish, lines up under the platform, Rope Lifts and
+    checks that the character really rose; if not, tries a flash jump upwards, then a different spot, then jumps
+    off whatever it is hanging on. Returns True once it is higher than it was."""
+    for attempt in range(TRANSITION_TRIES):
+        if not config.enabled or _rune_interrupt_for_travel():
+            return False
+        inside = _await_lift_window(target, attempt)     # the chain keeps going until the character is under the platform
+        with _NoAttack():
+            _quiet(0.12 if inside else 0.3)
+            ax = _lift_aim(target, attempt)
+            if not inside and abs(ax - config.player_pos[0]) > ROPE_ALIGN_TOL * 0.75:
+                key_up('down')
+                _walk_to_x(ax, tol=ROPE_ALIGN_TOL * 0.75, timeout=2.0)
+                _settle(0.05, 0.5, force=True)
+            y_before = config.player_pos[1]
+            press(Key.ROPE_LIFT, 1)
+            _air_until(target, falling=False)   # rising: the chain carries on while far below the aimed level
+            _settle(0.5, ROPE_WAIT[1], force=True)
+            if y_before - config.player_pos[1] < 0.02 and attempt < 2:
+                # Rope Lift did nothing (it was eaten by an animation, or this is not under a platform)
+                _flash_jump(up=True)
+                _settle(0.4, FLASH_UP_WAIT[1], force=True)
+            if y_before - config.player_pos[1] >= 0.02:
+                _rope_fails[0] = 0
+                if _precise():
+                    _note_level(target, 'up')
+                return True
+            if attempt >= 2:
+                _jump_off(target[0])                    # most likely hanging on a rope or ladder
+    _rope_fails[0] += 1
+    return False
+
+
+def _rune_interrupt_for_travel():
+    """A rune appeared while travelling: stop the level change (the rune has its own, careful movement)."""
+    return _rune_interrupt()
+
+
+def _drop_once(target):
+    """One drop through the platform the character stands on: aimed inside the platform below, Down held only while
+    the jump key is pressed, pressed again only if the character has not started to fall. True if it fell."""
+    key_up('down')
+    _quiet(0.3)
+    ax = _drop_aim(target, 0 if not _rope_try['n'] else _rope_try['n'])
+    if abs(ax - config.player_pos[0]) > 0.012:
+        _walk_to_x(ax, tol=0.01, timeout=2.0)
+    _settle(0.05, 0.5, force=True)
+    y0 = config.player_pos[1]
+    fell = False
+    try:
+        for _ in range(3):
+            key_down('down')                    # Down is held only around the jump press: held longer it lays the
+            time.sleep(0.03)                    # character flat on the platform
+            press(Key.JUMP, 1, down_time=0.08, up_time=0.0)
+            t_press = time.time()
+            while time.time() - t_press < 0.25:
+                time.sleep(0.03)
+                if config.player_pos[1] - y0 > FALL_MIN:
+                    fell = True
+                    break
+            key_up('down')
+            if fell:
+                break
+            time.sleep(0.25)                    # stand up again before the next try
+    finally:
+        key_up('down')
+    return fell
+
+
+DWELL_BASE = 2.0              # seconds a platform is worth before moving to another one, plus ...
+DWELL_PER_WIDTH = 10.0        # ... this many per full minimap width of platform (bigger platform = more monsters)
+
+
+def dwell_time(pos):
+    """How long to keep fighting on the platform at POS before the routine moves on to another level (the routine
+    asks). The width of the platform stands for how many monsters spawn on it; a little randomness so the rhythm
+    is never the same. The whole bottom of a map is worth about 8 to 11 seconds, a small platform 3 or 4."""
+    span = _platform_span(pos)
+    width = (span[1] - span[0]) if span else 0.3
+    return (DWELL_BASE + DWELL_PER_WIDTH * max(0.0, min(width, 1.0))) * random.uniform(0.75, 1.0)
+
+
+AIR_CLEAR = 0.15                 # chain in the air only while at least this far (minimap fraction) from the aimed level
+
+
+def _air_until(target, falling, limit=1.4):
+    """During a drop or a lift: the chain (minus Tidal Crash) runs while the character is still far from the level it
+    is aiming at; near that level it is quiet, so nothing carries the character sideways past the platform."""
+    t0 = time.time()
+    with _AirOnly():
+        while config.enabled and time.time() - t0 < limit:
+            dy = target[1] - config.player_pos[1]
+            if (dy if falling else -dy) < AIR_CLEAR:
+                break
+            time.sleep(0.03)
+
+
+_no_drop = {}                    # level (rounded height) -> until when drops from it are left alone
+NO_DROP_TIME = 90.0
+
+
+def _go_down(target):
+    """Drops to the platform below, trying again (with a different footing) if the first drop did not happen.
+    A level where the drops did not work (solid floor) is left alone for a while instead of pressing Down over and over."""
+    level = round(config.player_pos[1], 2)
+    if time.time() < _no_drop.get(level, 0.0):
+        return False
+    for attempt in range(2 if not _precise() else TRANSITION_TRIES):
+        if not config.enabled or _rune_interrupt_for_travel():
+            return False
+        with _NoAttack():
+            if attempt:
+                _rope_try['n'] = attempt
+            fell = _drop_once(target)
+            if fell:
+                _air_until(target, falling=True)    # the chain carries on while far above the aimed level
+            _settle(0.3, 1.4, force=True)
+        if fell:
+            if _precise():
+                _note_level(target, 'down')
+            return True
+    _no_drop[level] = time.time() + NO_DROP_TIME
+    print(f'[thunder_breaker] could not drop from this level (y={level}): not trying again for {NO_DROP_TIME:.0f}s')
+    return False
+
+
 def step(direction, target):
     """
     Performs one movement step in the given DIRECTION towards TARGET.
     Left / right: Tidal Crash and Thunderbolt chained (they move AND damage), with the direction
-    key already held by the bot. Up: line up under the target, then Rope Lift. Down: drop through
-    the platform and wait until the character has landed.
+    key already held by the bot. Up: line up under the platform above, then Rope Lift. Down: line up inside the
+    platform below, drop through, and wait until the character has landed. The level changes are checked and
+    retried (they never leave the character chaining on the same platform for ever).
     """
     _announce('step()')
     if DEBUG:
         print(f'[thunder_breaker] t+{time.time() - _T0:6.2f}s step {direction:5} '
               f'player=({config.player_pos[0]:.3f}, {config.player_pos[1]:.3f}) '
               f'target=({target[0]:.3f}, {target[1]:.3f})')
-    if direction == 'up':
-        if _precise():
-            with _NoAttack():
-                _line_up_for_vertical(target)
-                y_before = config.player_pos[1]
-                press(Key.ROPE_LIFT, 1)
-                _settle(0.5, ROPE_WAIT[1])
-                if y_before - config.player_pos[1] >= 0.02:
-                    _note_level(target, 'up')
-                else:
-                    _rope_try['n'] += 1
-                    # Rope Lift did nothing: try a flash jump straight up, and if that does not lift the
-                    # character either it is most likely hanging on a ladder or rope, so jump off sideways
-                    _flash_jump(up=True)
-                    _settle(0.4, FLASH_UP_WAIT[1])
-                    if y_before - config.player_pos[1] < 0.02:
-                        _jump_off(target[0])
-                    else:
-                        _note_level(target, 'up')
+    if direction in ('up', 'down'):
+        # The height may have been read in mid-air (a jump, a flash jump, a skill hop): wait until the character
+        # stands still, then check again that a level change is really needed (otherwise Down would just lay it flat).
+        key_up('down')
+        _settle(0.12, 0.9, force=True)
+        y1 = config.player_pos[1]
+        time.sleep(0.18)
+        if abs(config.player_pos[1] - y1) > 0.005:
+            if DEBUG:
+                print('[thunder_breaker] level step skipped: still in the air (the chain lifts the character)')
+            return                              # not standing on anything: a drop or lift now would only waste time
+        dy = target[1] - config.player_pos[1]
+        if (direction == 'down' and dy <= LEVEL_STEP_MIN) or (direction == 'up' and dy >= -LEVEL_STEP_MIN):
+            if DEBUG:
+                print('[thunder_breaker] level step skipped: only a small height difference (a ledge or a jump), walking on')
             return
-        # No rune: Rope Lift, then straight back to chaining. Only if it keeps doing nothing, jump off.
-        y_before = config.player_pos[1]
-        with _NoAttack():
-            press(Key.ROPE_LIFT, 1)
-            time.sleep(0.25)
-        time.sleep(0.4)
-        if y_before - config.player_pos[1] < 0.02:
-            _rope_fails[0] += 1
-            if _rope_fails[0] == 1:
-                # First failure: a flash jump upwards is the backup for the rope
-                with _NoAttack():
-                    _flash_jump(up=True)
-                    time.sleep(random.uniform(*FLASH_UP_WAIT))
-                if y_before - config.player_pos[1] >= 0.02:
-                    _rope_fails[0] = 0
-            elif _rope_fails[0] >= 2:
-                _jump_off(target[0])
-                _rope_fails[0] = 0
-        else:
-            _rope_fails[0] = 0
-        return
-    if direction == 'down':
-        with _NoAttack():
-            if _precise():
-                _line_up_for_vertical(target)
-            press(Key.JUMP, 1, down_time=0.08, up_time=0.05)
-            if _precise():
-                _settle(0.3, 1.4)
-                _note_level(target, 'down')
-        if not _precise():
-            time.sleep(0.15)
+        (_go_up if direction == 'up' else _go_down)(target)
         return
     _face(direction)
     gap = abs(target[0] - config.player_pos[0])
@@ -817,6 +1195,8 @@ def step(direction, target):
         # whose length follows the distance left, so it does not run past the rune.
         key_up(direction)
         _nudge_x(target[0], tol=0.012, max_taps=8)
+        return
+    if not _precise() and _flash_off_edge(target):
         return
     far = gap >= (RUNE_WALK_DIST if _precise() else FLASH_MIN_DIST)
     # Far from the target, a flash jump first covers more ground (always while rushing to a rune; near the
@@ -844,6 +1224,17 @@ def skill_rotation_main_attack(main_key, duration):
     end = time.time() + duration
     anchor = config.player_pos[0]
     lo, hi = _roam_limits(anchor)
+    span = _platform_span((anchor, config.player_pos[1]))
+    if span is not None and ROAM_WIDE > ROAM_RANGE:
+        # Roam over the whole platform (it is where the monsters are), kept clear of its ends and of the walls
+        w = _walls()
+        wlo, whi = max(span[0] + PLATFORM_END_MARGIN, w['L'] + EDGE_MARGIN), min(span[1] - PLATFORM_END_MARGIN, w['R'] - EDGE_MARGIN)
+        wlo, whi = max(wlo, anchor - ROAM_WIDE), min(whi, anchor + ROAM_WIDE)
+        if whi - wlo >= 0.04:
+            lo, hi = min(lo, wlo), max(hi, whi)
+            lo, hi = max(lo, span[0] + PLATFORM_END_MARGIN), min(hi, span[1] - PLATFORM_END_MARGIN)
+            if hi - lo < 0.04:
+                lo, hi = (span[0] + span[1]) / 2 - 0.02, (span[0] + span[1]) / 2 + 0.02
     x = config.player_pos[0]
     # Start by facing the middle of the map if we are close to a wall
     direction = 'left' if x > hi else 'right' if x < lo else random.choice(('left', 'right'))
@@ -988,7 +1379,7 @@ class Adjust(Command):
                 _nudge_x(self.target[0])            # same level as the rune: only ever walk, nothing else
             # (on another level the height comes first: no left/right nudging while above or below the rune)
             elif need_y:
-                _line_up_for_vertical(self.target)
+                _line_up_for_vertical(self.target, down=d_y > 0)
                 if d_y < 0:
                     y_before = config.player_pos[1]
                     press(Key.ROPE_LIFT, 1)
@@ -1003,10 +1394,26 @@ class Adjust(Command):
                     if not _need_level_change(self.target[1] - config.player_pos[1]):
                         counter -= 1
                         continue
+                    # One drop at a time. Press again only while the character has not started to fall, and let go
+                    # of Down as soon as it has: pressing three times with Down held drops through the next platform
+                    # as well when the platform below is close.
+                    y0 = config.player_pos[1]
                     key_down('down')
-                    time.sleep(0.05)
-                    press(Key.JUMP, 3, down_time=0.1)
-                    key_up('down')
+                    try:
+                        time.sleep(0.05)
+                        for _ in range(3):
+                            press(Key.JUMP, 1, down_time=0.1)
+                            t_press = time.time()
+                            fell = False
+                            while time.time() - t_press < 0.3:
+                                time.sleep(0.03)
+                                if config.player_pos[1] - y0 > 0.012:
+                                    fell = True
+                                    break
+                            if fell:
+                                break
+                    finally:
+                        key_up('down')
                     _settle(0.3, 1.4)
                     _note_level(self.target, 'down')
             counter -= 1

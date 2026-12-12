@@ -14,7 +14,8 @@ class Listener(Configurable):
         'Start/stop': 'insert',
         'Record position': 'f7',
         'Compact mode': 'f6',           # shows / hides the small window; works while the game is in front
-        'New routine': 'f8'             # the same as File > New Routine, without the menu (empty = no key)
+        'New routine': 'f8',            # the same as File > New Routine, without the menu (empty = no key)
+        'Log popup': 'f9'               # the Activity log as its own small window, on / off (empty = no key)
     }
     BLOCK_DELAY = 1         # Delay after blocking restricted button press
 
@@ -29,6 +30,7 @@ class Listener(Configurable):
         self.block_time = 0
         self._compact_down = False
         self._new_down = False
+        self._log_down = False
         self.thread = threading.Thread(target=self._main)
         self.thread.daemon = True
 
@@ -64,6 +66,11 @@ class Listener(Configurable):
                         else:
                             Listener.new_routine()
                     self._new_down = down
+                    key = self.config.get('Log popup')
+                    down = bool(key) and kb.is_pressed(key)
+                    if down and not self._log_down:
+                        Listener.toggle_log_popup()         # works during a run too: it only shows the log
+                    self._log_down = down
                     if kb.is_pressed(self.config['Start/stop']):
                         Listener.toggle_enabled()
                     elif self.restricted_pressed('Record position'):
@@ -152,6 +159,13 @@ class Listener(Configurable):
         gui = getattr(config, 'gui', None)
         if gui is not None:
             gui.request_compact_toggle()
+
+    @staticmethod
+    def toggle_log_popup():
+        """The 'Log popup' key: the Activity log window on / off. The window does it on its own thread."""
+        gui = getattr(config, 'gui', None)
+        if gui is not None:
+            gui.post(gui.toggle_log_popup)
 
     @staticmethod
     def new_routine():
