@@ -55,14 +55,21 @@ def dirty(func):
 
 
 def _save_placement_debug(live, waypoints):
-    """Saves placement_debug.png: the live minimap, enlarged, with the placed points drawn on it."""
+    """Saves what the points were placed on, to check them by eye: placement_debug.png is the live minimap exactly as
+    the game showed it (no filter), enlarged, with every zone drawn as a numbered circle of its real size, and
+    placement_raw.png is the same minimap untouched, so a placement that looks wrong can be reproduced exactly."""
     try:
         import cv2
         img = live if live.ndim == 3 else cv2.cvtColor(live, cv2.COLOR_GRAY2BGR)
-        k = max(1, int(round(600 / img.shape[1])))
-        big = cv2.resize(img[:, :, :3], None, fx=k, fy=k, interpolation=cv2.INTER_NEAREST)
-        for w in waypoints:
-            cv2.circle(big, (int(w['x'] * img.shape[1] * k), int(w['y'] * img.shape[0] * k)), 4 * k, (255, 255, 0), 1)
+        img = img[:, :, :3]
+        cv2.imwrite('placement_raw.png', img)
+        k = max(2, int(round(840 / img.shape[1])))
+        big = cv2.resize(img, None, fx=k, fy=k, interpolation=cv2.INTER_CUBIC)
+        radius = max(6, int(round(img.shape[1] * settings.move_tolerance * 0.6 * k)))
+        for n, w in enumerate(waypoints, 1):
+            c = (int(w['x'] * img.shape[1] * k), int(w['y'] * img.shape[0] * k))
+            cv2.circle(big, c, radius, (255, 255, 0), 2, cv2.LINE_AA)
+            cv2.putText(big, str(n), (c[0] - 6, c[1] + 5), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 2, cv2.LINE_AA)
         cv2.imwrite('placement_debug.png', big)
     except Exception:
         pass
@@ -508,7 +515,7 @@ class Routine:
             print('\n[!] Auto routine: no waypoints (no platforms detected on minimap).')
             return False
         if not map_path:
-            _save_placement_debug(live, waypoints)       # what the points were placed on, to check them by eye
+            _save_placement_debug(minimap, waypoints)    # what the points were placed on, to check them by eye
         if info.get('anchored'):
             if self.bottom_y is None:
                 print(f'[~] Auto routine: bottom level set from where you are standing (y={py:.3f}) and remembered.')

@@ -13,7 +13,8 @@ class Listener(Configurable):
     DEFAULT_CONFIG = {
         'Start/stop': 'insert',
         'Record position': 'f7',
-        'Compact mode': 'f6'            # shows / hides the small window; works while the game is in front
+        'Compact mode': 'f6',           # shows / hides the small window; works while the game is in front
+        'New routine': 'f8'             # the same as File > New Routine, without the menu (empty = no key)
     }
     BLOCK_DELAY = 1         # Delay after blocking restricted button press
 
@@ -27,6 +28,7 @@ class Listener(Configurable):
         self.ready = False
         self.block_time = 0
         self._compact_down = False
+        self._new_down = False
         self.thread = threading.Thread(target=self._main)
         self.thread.daemon = True
 
@@ -54,6 +56,14 @@ class Listener(Configurable):
                     if down and not self._compact_down:
                         Listener.toggle_compact()
                     self._compact_down = down
+                    key = self.config.get('New routine')
+                    down = bool(key) and kb.is_pressed(key)
+                    if down and not self._new_down:
+                        if config.enabled:
+                            print("\n[!] Cannot use 'New routine' while MapleAI is enabled")
+                        else:
+                            Listener.new_routine()
+                    self._new_down = down
                     if kb.is_pressed(self.config['Start/stop']):
                         Listener.toggle_enabled()
                     elif self.restricted_pressed('Record position'):
@@ -142,6 +152,13 @@ class Listener(Configurable):
         gui = getattr(config, 'gui', None)
         if gui is not None:
             gui.request_compact_toggle()
+
+    @staticmethod
+    def new_routine():
+        """The 'New routine' key: File > New Routine without the menu. The window does it on its own thread."""
+        gui = getattr(config, 'gui', None)
+        if gui is not None:
+            gui.post(gui.new_routine_hotkey)
 
     @staticmethod
     def recalibrate_minimap():

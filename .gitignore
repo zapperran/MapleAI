@@ -11,5 +11,6 @@ debug_capture_*.png
 rune_try_*.png
 rune_last_sent.png
 placement_debug.png
+placement_raw.png
 resources/*
 !resources/command_books/

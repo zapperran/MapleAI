@@ -35,36 +35,59 @@ class Filter:
         which must be the same number or a small rise from it.
     A misread (a dropped or extra digit) is nearly always a big jump or a drop, so it never gets through."""
 
+    MESO_PER_SECOND = 15_000_000     # the most meso that can plausibly come in per second (a very strong farm)
+
     def __init__(self, field):
         self.field = field
         self.value = None
         self.pending = None
         self.count = 0
         self.anchor = None
+        self.chain_start = None      # the first of the readings that are waiting to be confirmed
+        self.last = None             # when the previous reading came in
 
-    def _slack(self, base):
-        """How far a number may rise between two readings and still count as ordinary earning."""
+    def _slack(self, base, dt=5.0):
+        """How far a number may rise between two readings and still count as ordinary earning. For meso that grows
+        with the time since the last reading (a percentage of the total is no good: at 700 million, 1% is less than
+        what a good farm earns in five seconds, so nothing was ever accepted)."""
         if self.field == 'exp':
             return 0.5                                   # percent
-        return max(300_000 if self.field == 'meso' else 1_000, 0.01 * (base or 0))
+        if self.field == 'meso':
+            return max(300_000, 0.01 * (base or 0), self.MESO_PER_SECOND * dt)
+        return max(1_000, 0.01 * (base or 0))
 
-    def feed(self, raw):
+    def feed(self, raw, now=None):
         """Returns (old, new) when a new value is accepted, otherwise None."""
         if raw is None:
             return None
+        dt = 5.0 if (now is None or self.last is None) else min(30.0, max(1.0, now - self.last))
+        if now is not None:
+            self.last = now
         if raw == self.value:
             self.pending, self.count = None, 0
             return None
-        if self.value is not None and 0 < raw - self.value <= self._slack(self.value):
+        if self.value is not None and 0 < raw - self.value <= self._slack(self.value, dt):
             return self._accept(raw)                     # ordinary earning
-        if self.pending is not None and 0 <= raw - self.pending <= self._slack(self.pending):
-            return self._accept(raw)                     # the previous reading, confirmed (or a small rise from it)
-        self.pending, self.count = raw, 1                # unconfirmed: wait for the next reading
+        if self.pending is not None and 0 <= raw - self.pending <= self._slack(self.pending, dt):
+            self.count += 1                              # the previous reading, confirmed (or a small rise from it)
+            if self.count >= self._needed():
+                return self._accept(raw)
+            self.pending = raw                           # still waiting for one more agreeing reading
+            return None
+        self.pending, self.count, self.chain_start = raw, 1, raw    # unconfirmed: wait for the next reading
         return None
+
+    def _needed(self):
+        """How many readings in a row must agree. Two is enough for an ordinary change, but the very first
+        reading of a run and one that changes the number of digits (a misread, nearly always) need three."""
+        if self.value is None:
+            return 3
+        p = self.pending
+        return 3 if (p > 3 * self.value or p < self.value / 3) else 2
 
     def _accept(self, raw):
         if self.value is None:
-            self.anchor = self.pending                   # the first reading of the run: the true starting point
+            self.anchor = self.chain_start               # the first reading of the run: the true starting point
         old, self.value = self.value, raw
         self.pending, self.count = None, 0
         return old, raw
@@ -90,7 +113,7 @@ class Session:
 
     def feed(self, readings):
         for field, raw in readings.items():
-            accepted = self.filters[field].feed(raw)
+            accepted = self.filters[field].feed(raw, time.time())
             if accepted is None:
                 continue
             old, new = accepted

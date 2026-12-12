@@ -25,7 +25,7 @@ REMOTE, BRANCH = 'origin', 'main'
 # Never uploaded: keys, logs and screenshots. Added to .gitignore before every Push.
 # The 'resources' folder is yours (routines, layouts, saved keys) so it stays private, except the class books.
 IGNORED = ['.env', 'mapleai.log', 'failed_detections/', 'debug_capture_*.png', 'rune_try_*.png',
-           'rune_last_sent.png', 'placement_debug.png', '__pycache__/', '*.pyc', 'resources/*', '!resources/command_books/']
+           'rune_last_sent.png', 'placement_debug.png', 'placement_raw.png', '__pycache__/', '*.pyc', 'resources/*', '!resources/command_books/']
 OBSOLETE = ['resources/']          # an older rule that hid the class books too
 
 NOT_A_REPO = ("This folder isn't linked to a GitHub repo yet.\n\n"

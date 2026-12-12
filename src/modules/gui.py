@@ -78,6 +78,23 @@ class GUI:
     def _toggle_compact(self):
         self.set_compact(not self._compact)
 
+    def new_routine_hotkey(self):
+        """The 'New routine' key (on the window's own thread). A routine with unsaved changes is only cleared by a
+        second press within a few seconds, so a slip of the finger cannot throw away points you placed by hand."""
+        import time
+        routine = config.routine
+        if config.enabled or routine is None or getattr(config.bot, 'command_book', None) is None:
+            return
+        now = time.time()
+        if routine.dirty and now - getattr(self, '_new_asked', 0) > 4:
+            self._new_asked = now
+            self.show_toast('Unsaved changes', 'Press the New routine key again to clear this routine anyway.', 4)
+            return
+        self._new_asked = 0
+        routine.clear()
+        self.show_toast('New routine', 'The routine is cleared. Fresh points are placed on the map when you press Start.', 4)
+        print('[~] New routine (hotkey)')
+
     def request_compact_toggle(self):
         """Called from the keyboard thread: Tk must only be touched on its own thread, so the request is
         picked up by the window a moment later."""

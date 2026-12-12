@@ -173,10 +173,14 @@ def _read_money(engine, frame, loc):
     return {name: _agree(values) for name, values in reads.items()}
 
 
-def _read_exp(engine, frame):
-    top, bottom, left, right = EXP_BOX
-    h, w = frame.shape[:2]
-    crop = _bgr(frame[max(0, h - top):h - bottom or h, max(0, w // 2 + left):w // 2 + right])
+def _exp_channel(crop):
+    """The experience text is white with a dark outline, but the bar behind it is yellow where it is filled. In color
+    the yellow washes the text out and it is not read; yellow has almost no blue in it, so the darkest of the three
+    colors at each pixel keeps the text bright against yellow, grey and dark alike."""
+    return cv2.cvtColor(crop.min(axis=2), cv2.COLOR_GRAY2BGR)
+
+
+def _read_exp_from(engine, crop):
     values = []
     for scale in (3, 4):
         img = cv2.copyMakeBorder(cv2.resize(crop, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC),
@@ -184,6 +188,17 @@ def _read_exp(engine, frame):
         text, conf = _text(engine, img)
         values.append(parse_exp(text) if conf >= 0.5 else None)
     return _agree(values)
+
+
+def _read_exp(engine, frame):
+    top, bottom, left, right = EXP_BOX
+    h, w = frame.shape[:2]
+    crop = _bgr(frame[max(0, h - top):h - bottom or h, max(0, w // 2 + left):w // 2 + right])
+    # First the version that ignores the bar's yellow fill, then the plain colors as a second chance.
+    value = _read_exp_from(engine, _exp_channel(crop))
+    if value is None:
+        value = _read_exp_from(engine, crop)
+    return value
 
 
 def read_all(frame, only=None):

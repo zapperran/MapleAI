@@ -216,6 +216,236 @@ def _platforms(img):
     return found
 
 
+def _marker_mask(img):
+    """Where the dots on a minimap are (the player, other players, a rune, the start mark) and their white rings: small
+    compact blobs of strong colour or of white. They sit on the surface the character stands on and break it in two."""
+    hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
+    sat, val = hsv[..., 1], hsv[..., 2]
+    m = (((sat > 120) & (val > 120)) | ((val > 200) & (sat < 60))).astype(np.uint8)
+    n, lab, st, _ = cv2.connectedComponentsWithStats(m)
+    out = np.zeros_like(m)
+    for i in range(1, n):
+        w, h, a = st[i, 2], st[i, 3], st[i, 4]
+        if 5 <= w <= 22 and 5 <= h <= 22 and a >= 14:
+            out[lab == i] = 1
+    return cv2.dilate(cv2.morphologyEx(out, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8)), np.ones((5, 5), np.uint8))
+
+
+SKY_FRAC = 0.15            # a surface this near the top of the minimap needs a second look (a beam, a cloud, the ceiling)
+
+
+def _prepare(img):
+    """The live minimap for the platform finder: (the dots painted over from their surroundings, the same brightened).
+    A dim map (a night scene) is brightened so its platforms are as clear as on a bright one."""
+    if img.ndim == 2:
+        img = cv2.cvtColor(img, cv2.COLOR_GRAY2BGR)
+    img = img[:, :, :3]
+    mask = _marker_mask(img)
+    clean = cv2.inpaint(img, mask * 255, 4, cv2.INPAINT_TELEA) if mask.any() else img
+    top = float(np.percentile(cv2.cvtColor(clean, cv2.COLOR_BGR2GRAY), 99.0))
+    k = min(4.0, max(1.0, 140.0 / max(top, 1.0)))
+    bright = np.clip(clean.astype(np.float32) * k, 0, 255).astype(np.uint8) if k > 1.05 else clean
+    return clean, bright
+
+
+def _floor_line(bright):
+    """The ground line of a live minimap, found on its own: in the lowest part of the picture, the row where the
+    picture changes along most of the width (the floor runs almost from edge to edge, nothing else does). Returns
+    (row, columns) or None when no row stands out."""
+    gray = cv2.cvtColor(bright, cv2.COLOR_BGR2GRAY).astype(np.int16)
+    h, w = gray.shape
+    if h < 30 or w < 60:
+        return None
+    d = np.abs(gray[3:] - gray[:-3]) >= 14                 # d[y]: a change between row y and row y + 3
+    share = d.mean(axis=1)
+    lo = int(h * 0.7)
+    rows = np.arange(lo, min(h - 4, d.shape[0]))
+    if not len(rows):
+        return None
+    best = rows[int(np.argmax(share[rows]))]
+    if share[best] < 0.6:
+        return None
+    first = best
+    while first - 1 >= lo and share[first - 1] >= 0.75 * share[best] and best - first < 6:
+        first -= 1
+    row = first + 1                                        # the surface row, as the platform finder counts it
+    cols = np.flatnonzero(d[max(0, first - 1):first + 3].any(axis=0)).tolist()
+    return row, cols
+
+
+def _same_platform(a, b):
+    """Two finds of one platform: it overlaps and its top edge is at (nearly) the same height. A thick platform has a
+    top edge and a lower edge a few pixels apart, so those count as one too."""
+    ov = min(a['x1'], b['x1']) - max(a['x0'], b['x0'])
+    return ov >= 0.6 * min(a['x1'] - a['x0'], b['x1'] - b['x0']) and abs(a['top'] - b['top']) <= 7
+
+
+def _merge_surfaces(first, second, height):
+    """All the surfaces of two finders, each platform once (the higher edge, which is the one you stand on, except at
+    the very bottom, where the ground line is taken as it was found)."""
+    merged = []
+    for p in list(first) + list(second):
+        twin = next((m for m in merged if _same_platform(m, p)), None)
+        if twin is None:
+            merged.append({'x0': p['x0'], 'x1': p['x1'], 'top': p['top'], 'cols': list(p['cols'])})
+            continue
+        if p['top'] < twin['top'] and twin['top'] < height * 0.8:
+            twin['top'] = p['top']
+        twin['x0'], twin['x1'] = min(twin['x0'], p['x0']), max(twin['x1'], p['x1'])
+        twin['cols'] = sorted(set(twin['cols']) | set(p['cols']))
+    return sorted(merged, key=lambda p: p['top'])
+
+
+def _bar_colour(clean, p):
+    """How colourful the platform strip under a surface is (mean saturation of its first rows)."""
+    hsv = cv2.cvtColor(clean, cv2.COLOR_BGR2HSV)
+    y = int(round(p['top']))
+    cols = [c for c in p['cols'] if 0 <= c < clean.shape[1]] or list(range(p['x0'], p['x1'] + 1))
+    return float(hsv[min(clean.shape[0] - 1, y + 1):min(clean.shape[0], y + 5)][:, cols][..., 1].mean())
+
+
+def _drop_colourless(surf, plain, clean):
+    """A surface only the brightened picture shows, in the upper part of the map, and far less colourful than the
+    platforms the plain picture is sure of, is the edge of a grey beam or a pillar, not a platform."""
+    allc = [_bar_colour(clean, p) for p in plain]
+    if not allc:
+        return surf
+    sure = [_bar_colour(clean, p) for p in plain if p['top'] < clean.shape[0] * 0.8]      # the ground is far more colourful
+    if len(sure) >= 3:
+        floor_ref, factor = float(np.median(sure)), 0.5
+    else:                                           # too little to compare with: only the clearly colourless go
+        floor_ref, factor = float(max(allc)), 0.3
+    keep = []
+    for p in surf:
+        weak = (p['top'] < clean.shape[0] * 0.5 and not any(_same_platform(p, q) for q in plain)
+                and _bar_colour(clean, p) < factor * floor_ref)
+        if not weak:
+            keep.append(p)
+    return keep
+
+
+def _drop_echoes(surf, plain):
+    """A surface only the brightened picture shows, a few pixels above a platform the plain picture is sure of, is the
+    foliage or a sprite standing on that platform, not another platform."""
+    keep = []
+    for p in surf:
+        if any(_same_platform(p, q) for q in plain):
+            keep.append(p)
+            continue
+        width = p['x1'] - p['x0']
+        echo = any(0 < q['top'] - p['top'] <= 12 and
+                   min(p['x1'], q['x1']) - max(p['x0'], q['x0']) >= 0.5 * min(width, q['x1'] - q['x0']) for q in plain)
+        if not echo:
+            keep.append(p)
+    return keep
+
+
+def _drop_pale_sky(surf, clean):
+    """A pale edge in the top fifth (a cloud, a light beam) whose colour is far weaker than the real platforms'."""
+    h = clean.shape[0]
+    low = max([p['top'] for p in surf] or [0])
+    ref = [_bar_colour(clean, p) for p in surf if p['top'] >= h * 0.2 and p['top'] < low - 6]
+    if len(ref) < 3:
+        return surf
+    med = float(np.median(ref))
+    return [p for p in surf if p['top'] >= h * 0.2 or _bar_colour(clean, p) >= 0.7 * med]
+
+
+def _colour_bars(img):
+    """Thin warm-coloured bars (a wooden beam on a blue sky) that have too little brightness contrast for the edge finder:
+    two or more rows in a row that are clearly redder than the rows above and below."""
+    if img.ndim != 3:
+        return []
+    h, w = img.shape[:2]
+    rb = img[..., 2].astype(np.int16) - img[..., 0].astype(np.int16)
+    out = []
+    for y in range(max(3, int(h * 0.15)), h - 8):
+        here = rb[y:y + 2].min(0)
+        above = rb[max(0, y - 4):y - 1].max(0)
+        e = ((here >= 20) & (here - above >= 25)).astype(np.uint8)
+        e = cv2.morphologyEx(e[None], cv2.MORPH_CLOSE, np.ones((1, 5), np.uint8))[0]
+        for yy, a, b in _edge_runs(e[None], 36):
+            if (b - a + 1) <= 70:
+                out.append({'x0': a, 'x1': b, 'top': float(y), 'cols': list(range(a, b + 1))})
+    return out
+
+
+def _add_dim_pieces(surf, img, clean):
+    """A short dim platform (a dark one under a tree) that only shows on the untouched picture: take it in when it
+    does not lie on anything already found."""
+    h, w = clean.shape[:2]
+    try:
+        raw = _surface_platforms(img) + _surface_platforms(img, weak=True)
+    except Exception:
+        return surf
+    floor_top = max([p['top'] for p in surf] or [h])
+    out = list(surf)
+    try:
+        raw = raw + _colour_bars(img)
+    except Exception:
+        pass
+    for p in raw:
+        wd = p['x1'] - p['x0'] + 1
+        if wd > 60 or wd < 10 or p['top'] < h * 0.2 or p['top'] > floor_top - 12:
+            continue
+        if any(min(p['x1'], q['x1']) - max(p['x0'], q['x0']) > 0 and abs(p['top'] - q['top']) <= 9 for q in out):
+            continue
+        out.append(p)
+    return out
+
+
+def _join_fragments(surf):
+    """Pieces of one platform that the finder cut apart (a gap, a sprite on it): same height, close together."""
+    surf = sorted(surf, key=lambda p: (p['top'], p['x0']))
+    wide = max([p['x1'] - p['x0'] for p in surf] or [0])
+    out = []
+    for p in surf:
+        if p['x1'] - p['x0'] >= 0.8 * wide:
+            out.append(dict(p))
+            continue
+        for q in out:
+            if q['x1'] - q['x0'] >= 0.8 * wide:
+                continue
+            gap = max(p['x0'] - q['x1'], q['x0'] - p['x1'])
+            if abs(p['top'] - q['top']) <= 3 and gap <= 12 and max(p['x1'], q['x1']) - min(p['x0'], q['x0']) <= 90:
+                q['x0'], q['x1'] = min(p['x0'], q['x0']), max(p['x1'], q['x1'])
+                q['top'] = min(p['top'], q['top'])
+                q['cols'] = sorted(set(q['cols']) | set(p['cols'])) if hasattr(q['cols'], '__iter__') else q['cols']
+                break
+        else:
+            out.append(dict(p))
+    return out
+
+
+def _find_surfaces(img):
+    """The platforms of a live minimap, found on the brightened picture and on the plain one and merged. What lies in
+    the top rows (a ceiling, a beam, a cloud) is only believed when the plain picture shows it too."""
+    clean, bright = _prepare(img)
+    h = clean.shape[0]
+    plain = _surface_platforms(clean)
+    found = _surface_platforms(bright) if bright is not clean else plain
+    surf = _merge_surfaces(found, plain, h)
+    if len(surf) < 3:                                    # a very dim map: try other ways of seeing it, keep the richest
+        tries = [surf]
+        tries.append(_surface_platforms(clean, boost=True))
+        gray = cv2.cvtColor(clean, cv2.COLOR_BGR2GRAY)
+        eq = cv2.createCLAHE(clipLimit=3.0, tileGridSize=(2, 4)).apply(gray)
+        tries.append(_surface_platforms(cv2.cvtColor(eq, cv2.COLOR_GRAY2BGR)))
+        surf = max(tries, key=len)
+    surf = [p for p in surf if p['top'] >= h * SKY_FRAC or any(_same_platform(p, q) for q in plain)]
+    surf = _drop_echoes(_drop_colourless(surf, plain, clean), plain)
+    surf = _drop_pale_sky(surf, clean)
+    surf = _add_dim_pieces(surf, img, clean)
+    pass
+    floor = _floor_line(bright)                            # the ground is always there: if the finders lost it, put it back
+    if floor is not None:
+        row, cols = floor
+        if not any(abs(p['top'] - row) <= 4 and p['x1'] - p['x0'] >= 0.5 * clean.shape[1] for p in surf) \
+                and not any(p['top'] > row + 4 for p in surf):
+            surf.append({'x0': min(cols), 'x1': max(cols), 'top': float(row), 'cols': cols})
+    return sorted(surf, key=lambda p: p['top'])
+
+
 # ---- platforms of the LIVE minimap: where the surface really is ------------------------------------
 # The blob method above works on clean map pictures. A live minimap is noisy (glow, mobs, rope), and a blob's
 # centre then lands in empty air: points "float" above platforms or sit between two of them. So for the live
@@ -295,7 +525,7 @@ def _line_thickness(gray, y, a, b):
     return hi - lo + 1
 
 
-def _surface_platforms(img, min_width=None, boost=False):
+def _surface_platforms(img, min_width=None, boost=False, weak=False):
     """Top surfaces of the platforms in a live minimap image: [{'x0', 'x1', 'top', 'cols'}] in the image's pixels
     ('cols' are the columns where the surface really is, so a gap between two pieces is not stood on).
     A platform is a long horizontal edge: its surface is lighter than what is above it (a lit platform on a dark
@@ -322,18 +552,21 @@ def _surface_platforms(img, min_width=None, boost=False):
 
     found = []                                         # (row, x0, x1, sign, followed)
     for sign in (1, -1):
-        e = ((diff * sign) >= 14).astype(np.uint8)
+        e = ((diff * sign) >= (8 if weak else 14)).astype(np.uint8)
         e = cv2.morphologyEx(e, cv2.MORPH_CLOSE, np.ones((1, 5), np.uint8))     # bridge a mob or the marker
         e = cv2.morphologyEx(e, cv2.MORPH_OPEN, np.ones((1, 5), np.uint8))
         for y, a, b in _edge_runs(e, narrow_w):
-            if y < 3 or y > h_img - 5:
+            if y < max(3, int(h_img * 0.09)) or y > h_img - 5:       # nothing stands on the very top rows: ceiling, a beam up there
                 continue
             d = diff[y, a:b + 1] * sign
             short = b - a + 1 < wide_w
             if not short:
-                if d.mean() < 18 or (d >= 20).mean() < 0.55:          # a real platform edge is strong all along
+                if weak:
+                    if b - a + 1 < 36 or d.mean() < 10 or (d >= 8).mean() < 0.8:
+                        continue
+                elif d.mean() < 18 or (d >= 20).mean() < 0.55:          # a real platform edge is strong all along
                     continue
-            elif d.mean() < 34 or (d >= 20).mean() < 0.85:            # a short one has to be very clear
+            elif weak or d.mean() < 34 or (d >= 20).mean() < 0.85:    # a short one has to be very clear
                 continue
             elif _line_thickness(gray, y, a, b) >= 6:                 # ... and a thin line, not a treetop or a cloud
                 continue
@@ -366,7 +599,19 @@ def _surface_platforms(img, min_width=None, boost=False):
         above = g[max(0, y - 3):y - 1, a:b + 1].mean()
         return abs(rows - rows[0]).max() < 9 and (rows[0] - above) * sign >= 14
 
-    kept = [r for i, r in enumerate(found) if i not in drop and (i in paired or (not r[5] and (r[4] or solid(r))))]
+    def block(r):
+        """The edge of a big even area, not of a platform: the ceiling above a lit wall, the rim of a cloud. A platform
+        is thin (the picture changes again a few pixels under its surface); an even area stays the same for a long way."""
+        y, a, b, sign = r[:4]
+        if y > h_img * 0.2 or b - a + 1 < w_img * 0.3:   # only a wide edge up near the top of the map: a ceiling
+            return False
+        rows = g[y + 2:min(h_img, y + 2 + max(14, int(h_img * 0.2))), a:b + 1].astype(np.float32).mean(axis=1)
+        if len(rows) < 12:
+            return False
+        return bool(abs(rows - rows[0]).max() < 12)
+
+    kept = [r for i, r in enumerate(found) if i not in drop and (i in paired or (not r[5] and (r[4] or solid(r))))
+            and (i in paired or r[4] or not block(r))]
     out = []
     for r in kept:
         n = r[2] - r[1]
@@ -381,7 +626,7 @@ def _surface_platforms(img, min_width=None, boost=False):
 
 
 # How many zones a map gets at most, by the size of its minimap (width x height in px): small, medium, large.
-MAX_ZONES = ((9000, 12), (16000, 14), (float('inf'), 16))
+MAX_ZONES = ((9000, 8), (16500, 10), (24000, 12), (float('inf'), 14))
 ZONE_RADIUS = 11.0              # live-minimap px: the radius of the circle a zone covers
 MIN_GAIN = 6                    # a zone that would add fewer surface columns than this is not worth placing
 
@@ -393,66 +638,122 @@ def _zone_budget(w, h):
     return MAX_ZONES[-1][1]
 
 
+GROUND_BAND_PX = 9              # a surface this close above the ground line is part of the ground: the ground zones reach it
+
+
+def _ground_band(surf, lowest):
+    """Indexes of the surfaces that count as the ground: the lowest one, the pieces of it that a gap splits off, and
+    rails or steps just above it (a ground circle is wider than that, so they need no zones of their own)."""
+    return {i for i, p in enumerate(surf) if p is lowest or p['top'] >= lowest['top'] - GROUND_BAND_PX}
+
+
 def _pick_zones(surf, lowest, budget):
-    """Which (surface, column) pairs get a zone, as many as BUDGET allows: three on the ground, then one on every other
-    platform (the widest first, so the short ones are not left out), then each further zone where it covers the most
-    surface that is not covered yet. Between equally good places the one farthest from the other zones wins."""
-    cells = np.array([(x, p['top']) for p in surf for x in p['cols']], np.float32)       # one per surface column
+    """Which (surface, column) pairs get a zone. Every platform has to be close to one, so: two or three on the ground
+    (the ground and what hugs it count as one level), then one on every other platform, the widest first, each put
+    where it crowds the other zones least, and then, if the budget allows, further zones where they cover the most
+    surface that is still uncovered. A map with many platforms may go a little over the usual budget."""
+    band = _ground_band(surf, lowest)
+    level = [lowest['top'] if i in band else p['top'] for i, p in enumerate(surf)]      # the height a zone on it stands at
+    cells = np.array([(x, level[i]) for i, p in enumerate(surf) for x in p['cols']], np.float32)   # one per surface column
     cands = [(i, x) for i, p in enumerate(surf) for x in p['cols'][::2]]                   # where a zone could stand
     if not len(cells) or not cands:
         return []
     cx = np.array([x for _, x in cands], np.float32)
-    cy = np.array([surf[i]['top'] for i, _ in cands], np.float32)
+    cy = np.array([level[i] for i, _ in cands], np.float32)
     # a zone covers the surface under it, and what lies at nearly the same height next to it, not the floors above
     covers = (np.abs(cx[:, None] - cells[None, :, 0]) <= ZONE_RADIUS - 1) & (np.abs(cy[:, None] - cells[None, :, 1]) <= 4)
     owner = np.array([i for i, _ in cands])
     left = np.ones(len(cells), bool)
     chosen = []
 
-    def take(mask, centre=None):
+    def crowd(js):
+        """For each candidate in JS: how far it is from the nearest zone placed so far (capped at two radii)."""
+        if not chosen:
+            return np.full(len(js), 2 * ZONE_RADIUS, np.float32)
+        d = np.min([np.hypot(cx[js] - cx[c], cy[js] - cy[c]) for c in chosen], axis=0)
+        return np.minimum(d, 2 * ZONE_RADIUS)
+
+    def take(mask, centre=None, apart=0.0):
         gain = (covers & left[None, :]).sum(axis=1) * mask
         best = gain.max()
         if best < MIN_GAIN:
             return False
         ok = np.flatnonzero(gain >= 0.9 * best)
-        if centre is not None:
-            k = ok[np.abs(cx[ok] - centre).argmin()]
-        elif chosen:
-            far = [min(np.hypot(cx[j] - cands[c][1], cy[j] - surf[cands[c][0]]['top']) for c in chosen) for j in ok]
-            k = ok[int(np.argmax(far))]
+        if apart:                                      # an extra zone is only worth having clear of the others
+            ok = ok[crowd(ok) >= apart]
+            if not len(ok):
+                return False
+        room = crowd(ok)
+        if centre is not None:                         # a platform: near its middle, but not on top of another zone
+            score = room - 0.25 * np.abs(cx[ok] - centre)
         else:
-            k = ok[0]
+            score = room
+        k = ok[int(np.argmax(score))]
         chosen.append(int(k))
         left[covers[k]] = False
         return True
 
-    ground = surf.index(lowest)
-    for _ in range(min(3, budget)):
-        take(owner == ground)
-    for i in sorted((i for i in range(len(surf)) if i != ground), key=lambda i: -(surf[i]['x1'] - surf[i]['x0'])):
+    wide = []                                      # the platforms that need a zone of their own (a lookalike beside one does not)
+    for i in sorted((i for i in range(len(surf)) if i not in band and surf[i]['x1'] - surf[i]['x0'] >= 12),
+                    key=lambda i: surf[i]['top']):
+        if not any(abs(surf[j]['top'] - surf[i]['top']) <= 4 and
+                   min(surf[i]['x1'], surf[j]['x1']) - max(surf[i]['x0'], surf[j]['x0']) > 0.5 * min(
+                       surf[i]['x1'] - surf[i]['x0'], surf[j]['x1'] - surf[j]['x0']) for j in wide):
+            wide.append(i)
+    # The ground is where most time is spent, but not every few pixels of it needs a circle: three to five zones,
+    # spread evenly over the columns it really has, a circle's width and a half apart at the least.
+    gcols = sorted(x for i in band for x in surf[i]['cols'])
+    span = (gcols[-1] - gcols[0]) if gcols else 0
+    n_ground = int(min(5, max(3, round(span / 48.0)))) if gcols else 0
+    budget = min(budget + 3, max(budget, len(wide) + n_ground))   # every platform gets its zone, even if that is a few over
+    n_ground = min(n_ground, max(2, budget - len(wide)))          # two on the ground when the platforms need the room
+    ground_cands = [k for k in range(len(cands)) if owner[k] in band]
+    for q in range(n_ground):
+        if not ground_cands:
+            break
+        target = gcols[0] + span * (q + 0.5) / n_ground
+        k = min(ground_cands, key=lambda k: abs(cx[k] - target))
+        if any(abs(cx[k] - cx[c]) < 1.5 * ZONE_RADIUS and abs(cy[k] - cy[c]) < 3 for c in chosen):
+            continue
+        chosen.append(int(k))
+        left[covers[k]] = False
+    for i in sorted((i for i in range(len(surf)) if i not in band), key=lambda i: -(surf[i]['x1'] - surf[i]['x0'])):
         if len(chosen) >= budget:
             break
         take(owner == i, centre=(surf[i]['x0'] + surf[i]['x1']) / 2)
-    while len(chosen) < budget and take(np.ones(len(cands))):
+    away = np.array([i not in band for i in owner])                 # further zones only on platforms, never piled up on the ground
+    while len(chosen) < budget and take(away, apart=2.25 * ZONE_RADIUS):
         pass
     return [cands[k] for k in chosen]
 
 
+def _ground_only(img, player_y):
+    """When no platform can be found at all: a few zones spread along the ground, at the character's own height (or at a
+    usual ground height), which is always better than points scattered on whatever the older method made of a dim map."""
+    h, w = img.shape[:2]
+    y = player_y if player_y is not None and 0.5 <= player_y <= 0.98 else 0.86
+    out = [{'x': x, 'y': round(y, 4), 'is_bottom_platform': True} for x in (0.16, 0.38, 0.62, 0.84)]
+    return out, {'anchored': player_y is not None, 'near': False, 'span': None}
+
+
 def _live_surface_waypoints(img, player_y):
-    """Waypoints on the live minimap's platform surfaces (0-1 positions), or None to use the blob method."""
-    surf = _surface_platforms(img)
-    if len(surf) < 3:                                    # a dim map: try again with the contrast stretched
-        surf = _surface_platforms(img, boost=True)
+    """Waypoints on the live minimap's platform surfaces (0-1 positions)."""
+    surf = _find_surfaces(img)
     if len(surf) < 3:
         return None
     ah, aw = img.shape[:2]
     scale_y = (lambda v: min(0.98, max(0.02, v / ah)))
     scale_x = (lambda v: (v + 0.5) / aw)
-    lowest = max(surf, key=lambda p: p['top'])           # the ground: the lowest surface on the minimap
+    wide = [p for p in surf if p['x1'] - p['x0'] >= 0.4 * aw]
+    lowest = max(wide or surf, key=lambda p: p['top'])   # the ground: the lowest long surface on the minimap (a short piece far down is a ledge)
+    if player_y is not None and player_y * ah > lowest['top'] + BOTTOM_BELOW_PX and player_y * ah < ah - 3:
+        # The character stands well below the lowest surface found, so the real ground was missed (a dim map, a dot
+        # on it). Nothing can be lower than the ground: the character's own feet are the ground line.
+        feet = min(ah - 4.0, player_y * ah + SURFACE_STAND)
+        lowest = {'x0': 0, 'x1': aw - 1, 'top': feet, 'cols': list(range(aw))}
+        surf = surf + [lowest]
     if lowest['top'] < ah * 0.62 or lowest['x1'] - lowest['x0'] < aw * 0.2:
-        return None                          # no believable ground found: let the older method place the points
-    if player_y is not None and player_y * ah > lowest['top'] + BOTTOM_BELOW_PX:
-        return None                          # the character stands well below the lowest surface found: the real ground was missed
+        return None                          # no believable ground found
     stand = lowest['top'] - SURFACE_STAND
     # "On the bottom level" is generous: the yellow dot can sit a few pixels above or below the ground line the
     # picture shows (uneven ground, a ledge on it). Inside the narrow band the dot's own height is used for the
@@ -466,10 +767,11 @@ def _live_surface_waypoints(img, player_y):
             bottom_y, info['anchored'] = player_y, True
         elif info['span'][0] <= player_y <= info['span'][1]:
             info['near'] = True
+    band = _ground_band(surf, lowest)
     out = []
     for i, x in _pick_zones(surf, lowest, _zone_budget(aw, ah)):
         p = surf[i]
-        is_ground = p is lowest
+        is_ground = i in band
         out.append({'x': round(scale_x(x), 4), 'y': round(bottom_y if is_ground else scale_y(p['top'] - SURFACE_STAND), 4),
                     'is_bottom_platform': is_ground})
     return out, info
@@ -491,9 +793,14 @@ def live_waypoints(img, live_w, live_h, player_y=None, same_space=False,
         h0, w0 = img.shape[:2]
         img = img[crop_top:h0 - crop_bottom, crop_left:w0 - crop_right]
     if same_space and img is not None:
-        found = _live_surface_waypoints(img, player_y)       # the live minimap: points sit on the real surface
-        if found is not None:
-            return found
+        try:
+            found = _live_surface_waypoints(img, player_y)   # the live minimap: points sit on the real surface
+        except Exception as e:                               # whatever happens, a run never starts without points
+            print(f'[!] Auto routine: platform detection failed ({e}); placing the points along the ground.')
+            found = None
+        if found is None:
+            found = _ground_only(img, player_y)               # never the blob method here: on a live minimap it is noise
+        return found
     plats = _platforms(img)
     info = {'anchored': False, 'near': False, 'span': None}
     if not plats:
