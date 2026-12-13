@@ -44,6 +44,12 @@ All of these use the Gameboy theme (System > Theme); there are 56 to choose from
   The visiting order is shuffled each round, so it doesn't just ping-pong between the same two spots. Each platform
   gets a stay time that follows its size (about 8 to 11 seconds for a full floor); within it the character sweeps from
   zone to zone, and walks only for runes and exact positioning.
+- **Knows the map.** MapleAI recognises the map from its minimap (and from the map's name when the minimap shows it),
+  and places the zones on the map's real platforms, taken from the map data that comes with it (`assets/mapdata`: the
+  platforms and minimap picture of each map). A map it doesn't know is read from the minimap picture instead. The map's
+  name is shown in the Minimap title, in the activity log and in **Past Runs**. When the map changes, the zones are
+  cleared and placed again for the new map. **File > Reset Zones** drops points you saved by hand for a map and uses the
+  map data again.
 - **Fights with chains.** A background loop presses your main attack skills back to back while you travel and fight,
   also while walking, dropping, rising and in the air, and your cooldown skills are cast as soon as they are ready.
   Skills that need the ground wait until the character lands. **Settings > Skills > Chain order** sets the order of
@@ -51,10 +57,10 @@ All of these use the Gameboy theme (System > Theme); there are 56 to choose from
   times and a hard limit per second (Careful 6, Balanced 7 or Fast 9 presses a second).
 - **Moves quickly.** It uses flash jump (a double jump, with Up held to go higher) or, for classes that teleport,
   Teleport. Rope Lift is used when a class has it (it fires with no stop to line up), and flash jump with Up is the fallback.
-  Ledges and small hops are not mistaken for platforms, a drop stops on the platform it aims for, and a failed drop
-  is not repeated.
+  Ledges and small hops are not mistaken for platforms, a drop is aimed where the platform you stand on lies above the
+  one you want, and Down is not pressed where a drop cannot land on it.
 - **Handles runes.** It reads the minimap for a rune, and as soon as one shows up it stops all attacking, walks to
-  the rune, lines up with it, presses your Interact key and enters the arrows. The arrow solver runs on your own PC
+  the rune, lines up with the platform it stands on, presses your Interact key and enters the arrows. The arrow solver runs on your own PC
   from a screenshot. There is no online service and no `.env` file.
 - **Works for many classes.** There is a command book for every class on [Grandis Library](https://www.grandislibrary.com/classes),
   with the damaging active skills of each job, including V and HEXA versions. Open **Settings > Skills** to add or
@@ -65,14 +71,15 @@ All of these use the Gameboy theme (System > Theme); there are 56 to choose from
   strangers, orange for party members and pale blue for guild members (yellow is you, green is an NPC). Each kind
   has its own reaction in Settings > Safety: ignore, warn, pause until they leave, stop, or close the game. All
   three close the game by default, so turn it off or change a reaction if that isn't what you want.
-- **Notices a death or a move.** If the revive window shows up (your character died), or an NPC marker appears on
-  the minimap that was not there when you started (your character was most likely moved to another map), it reacts
-  the same way: it stops, can end the game, plays the sound and tells you why. Both have their own setting in
+- **Notices a death or a move.** If the revive window shows up (your character died), the map's name changes, a
+  light-blue quest NPC shows up on the minimap, or a new NPC marker appears that was not there when you started (your
+  character was most likely moved to another map), it reacts the same way: it stops, can end the game, plays the sound and tells you why. Both have their own setting in
   Settings > Safety.
 - **Tracks your earnings.** During a run it keeps count of the meso, NX and experience % you gain
   (read from the game screen) and the runes solved and failed. When you stop, a report window shows what the run
   earned and the rate per hour, with the profit numbers shaded from bright green to dark red depending on how the run
-  compared with the average of all your earlier runs. Every run of a minute or longer is saved in
+  compared with the average of your earlier runs (only the runs on the same map when **Average only runs on this map**
+  is ticked on the Profits page). Every run of a minute or longer is saved in
   `.settings/profits.json`, and the **Past Runs** button on the Profits page lists them and can delete the ones you
   pick or the whole history. The report has a **Don't log this run** button for a run you don't want counted, and
   if the Inventory window closes mid-run, MapleAI pauses, records nothing and carries on by itself once it's showing
@@ -98,12 +105,12 @@ All of these use the Gameboy theme (System > Theme); there are 56 to choose from
   Compact mode, New routine, Activity log popup, Hide window, Profit popup) and two switches (*Keep out of
   screenshots*, *Hide this window while running*), item buffs, pets and the Safety reactions with the maximum run time.
 - **Profits:** the live minimap with the same picture as the end-of-run report under it, updating while a run is
-  going, with the average of every earlier run. The **Past Runs** button opens the list of saved runs, where you can
-  delete selected runs or all of them. The numbers shrink to fit when the window is small or in compact mode. When you press Start it jumps to this tab and brings the window in front of
+  going, with the average of the earlier runs on the same map. The **Past Runs** button opens the list of saved runs,
+  which you can filter by map (with that map's average), and where you can delete selected runs or all of them. The numbers shrink to fit when the window is small or in compact mode. When you press Start it jumps to this tab and brings the window in front of
   everything (without taking the keyboard from the game); when you press Stop the report appears and the page
   stays where it is. The window is left out of screen captures while a run is going, so it can sit over the game (turn this off with
   *Keep out of screenshots* in Settings > Controls when you want to take pictures of MapleAI).
-- **File:** load a command book or a routine. **System:** **Update** keeps this folder in sync with your GitHub repo,
+- **File:** load a command book or a routine, or reset the zones of the map you are on. **System:** **Update** keeps this folder in sync with your GitHub repo,
   and **Theme** opens the theme picker.
 - **Compact mode:** the round button between the menus and the tabs (or its hotkey, F6 by default) shrinks the
   window to just the essentials of each tab and back. The layout follows the window size: drag the edges and it
@@ -122,10 +129,11 @@ All of these use the Gameboy theme (System > Theme); there are 56 to choose from
   the setup MapleAI was made and tested on. Other resolutions and fullscreen have not been tested and may not be
   recognised, because MapleAI matches pictures taken at that size.
 - Keep the **Inventory window** open in the bottom right of the game for the Profits tab (meso and NX are read from it).
+- The minimap may be shown with or without the map's name above it; with the name, the map is recognised faster.
 - Don't cover the top-left of the game (the minimap) or the top-right (the buff bar) with other windows.
 
 
-1. **Install:** download the **Install zip** (named like `MapleAI_v1.1.0_Install.zip`) from the
+1. **Install:** download the **Install zip** (named like `MapleAI_v1.2.0_Install.zip`) from the
    [latest release](../../releases/latest), unzip it, and double-click **`Install_MapleAI.bat`**. It installs
    Python 3.10 if you don't have it, installs everything MapleAI needs (including the offline text reader used for the
    Profits page) and puts a **MapleAI** shortcut on your desktop that starts it as administrator. You don't need to
