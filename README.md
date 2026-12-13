@@ -144,7 +144,7 @@ All of these use the Gameboy theme (System > Theme); there are 60 to choose from
 - Don't cover the top-left of the game (the minimap) or the top-right (the buff bar) with other windows.
 
 
-1. **Install:** download the **Install zip** (named like `MapleAI_v1.2.0_Install.zip`) from the
+1. **Install:** download the **Install zip** (named like `MapleAI_v1.3.0_Install.zip`) from the
    [latest release](../../releases/latest), unzip it, and double-click **`Install_MapleAI.bat`**. It installs
    Python 3.11 if you don't have it, installs everything MapleAI needs (including the offline text reader used for the
    Profits page) and puts a **MapleAI** shortcut on your desktop that starts it as administrator. You don't need to
