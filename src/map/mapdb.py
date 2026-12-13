@@ -378,3 +378,72 @@ def waypoints(hit, player_y=None):
     lw, lh = hit['size']
     found = zones_from_surfaces(surf, lw, lh, player_y, exact=True)
     return found
+
+
+RUNE_BELOW_PX = 12.0            # the platform a rune stands on lies at most this far (minimap px) below its marker
+RUNE_SIDE_PX = 2.0              # ... and its ends may be this far from the marker sideways
+
+
+def stand_under(hit, rx, ry):
+    """Where the character's marker sits when it stands on the platform a rune is on, from the map data: the platform
+    just below the rune's marker. (rx, ry) is the rune's position on the minimap (0-1). Returns (x, y) in the same
+    units (x unchanged, y the standing height) or None when no platform is under it."""
+    from src.map.waypoints_from_map import SURFACE_STAND
+    rec = record(hit['id'])
+    if not rec or not rec.get('fh'):
+        return None
+    lw, lh = hit['size']
+    x, y = rx * lw, ry * lh
+    best = None
+    for p in surfaces(rec, hit):
+        if p['x0'] - RUNE_SIDE_PX <= x <= p['x1'] + RUNE_SIDE_PX and -1.0 <= p['top'] - y <= RUNE_BELOW_PX:
+            if best is None or p['top'] < best['top']:
+                best = p
+    if best is None:
+        return None
+    return rx, max(0.02, min(0.98, (best['top'] - SURFACE_STAND) / lh))
+
+
+STAND_TOL_PX = 6.0              # a marker this close (px) to the standing height of a platform is on it
+DROP_MARGIN_PX = 2.0            # a drop is aimed at least this far in from the ends of the overlap
+
+
+def _surfaces_of(hit):
+    """The map's floors for this hit, worked out once and kept on the hit."""
+    if '_surf' not in hit:
+        rec = record(hit['id'])
+        hit['_surf'] = surfaces(rec, hit) if rec and rec.get('fh') else []
+    return hit['_surf']
+
+
+def platform_at(hit, x, y):
+    """The floor (as {'x0','x1','top'} in live-minimap px) the marker at (x, y) (0-1) stands on, or None."""
+    from src.map.waypoints_from_map import SURFACE_STAND
+    lw, lh = hit['size']
+    px, py = x * lw, y * lh
+    best, best_d = None, STAND_TOL_PX
+    for p in _surfaces_of(hit):
+        if p['x0'] - 2.0 <= px <= p['x1'] + 2.0:
+            d = abs(p['top'] - SURFACE_STAND - py)
+            if d <= best_d:
+                best, best_d = p, d
+    return best
+
+
+def drop_x(hit, player, target):
+    """Where to stand (0-1) to drop from the platform the player is on onto the one at TARGET: the middle of the stretch
+    where one lies straight above the other, so Down + Jump cannot miss an edge. (x, info text); x is None when the two
+    platforms do not overlap (a drop from here lands somewhere else) or one of them is not found."""
+    lw, _ = hit['size']
+    cur, low = platform_at(hit, *player), platform_at(hit, *target)
+    if cur is None or low is None:
+        return None, 'a platform was not found'
+    if cur['top'] >= low['top'] - 3.0:
+        return None, 'the target platform is not below the one the character is on'
+    lo, hi = max(cur['x0'], low['x0']), min(cur['x1'], low['x1'])
+    text = f"standing on x {cur['x0']:.0f}-{cur['x1']:.0f}, the platform below x {low['x0']:.0f}-{low['x1']:.0f}"
+    if hi - lo < 2 * DROP_MARGIN_PX:
+        return None, text + ': they do not overlap'
+    want = target[0] * lw
+    x = min(max(want, lo + DROP_MARGIN_PX), hi - DROP_MARGIN_PX)
+    return (x + 0.5) / lw, text + f', dropping at x {x:.0f}'

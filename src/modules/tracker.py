@@ -150,8 +150,18 @@ def _runes():
     return getattr(config, 'runes_solved', 0), getattr(config, 'runes_failed', 0)
 
 
+def pick_runs(runs):
+    """(the runs the average is made from, the map they are from or ''). With "this map only" on and the map known, only
+    the earlier runs on that map count: a map's numbers are only comparable with the same map's."""
+    name = getattr(config, 'map_name', '') or ''
+    if name and prefs.get('avg_this_map', True):
+        return [r for r in runs if (r.get('map') or '') == name], name
+    return runs, ''
+
+
 def build(session, seconds, live, runs, status, note=None):
-    """The picture of a run that the Profits page and the report draw. Pure: it only reads its arguments."""
+    """The picture of a run that the Profits page and the report draw. Reads its arguments and the map being shown."""
+    runs, on_map = pick_runs(runs)
     avg = profits.averages(runs)
     gains = session.gains() if session else {f: None for f in FIELDS}
     rows = {}
@@ -165,7 +175,7 @@ def build(session, seconds, live, runs, status, note=None):
     solved, failed = _runes()
     return {'live': live, 'status': status, 'note': note, 'seconds': seconds,
             'started': session.stamp if session else None,
-            'rows': rows, 'runs': len(runs),
+            'rows': rows, 'runs': len(runs), 'on_map': on_map,
             'runes_ok': max(0, solved - solved0), 'runes_fail': max(0, failed - failed0)}
 
 
@@ -200,7 +210,7 @@ class Tracker(threading.Thread):
             data = dict(self.last)
             data['live'] = False
             data['status'] = 'Last run, finished. Press Start for a new one'
-            data['runs'] = len(self.runs)
+            data['runs'] = len(pick_runs(self.runs)[0])
             return data
         data = build(None, 0, False, self.runs, 'Press Start to begin tracking')
         return data

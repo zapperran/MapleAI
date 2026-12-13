@@ -3,6 +3,7 @@
 from src.common import config, settings, utils, mapcache
 import csv
 import os
+import threading
 import re
 from os.path import splitext, basename
 from src.routine.components import Point, Label, Jump, Command, SYMBOLS, SkillRotation
@@ -88,6 +89,7 @@ class Routine:
         self.auto_source = None  # minimap file the automatic routine was built from
         self.cache_key = None    # which map's saved points this routine belongs to
         self._hit = None         # the map recognised from the map data (see _identify_map)
+        self._id_lock = threading.Lock()    # the routine and the rune check may both ask for the map at the same moment
         self.bottom_y = None     # the height of the map's bottom level (0-1), remembered from when the points were placed
         config.bottom_y = None   # the same, for the other parts of the program
         self._autosave_off = 0   # > 0 while loading, so loading never overwrites the saved points
@@ -363,6 +365,10 @@ class Routine:
         Remembered until the map changes; sets config.map_id / config.map_name for the logs."""
         if self._hit is not None:
             return self._hit
+        with self._id_lock:
+            return self._hit if self._hit is not None else self._identify_map_locked(minimap)
+
+    def _identify_map_locked(self, minimap):
         try:
             from src.map import mapdb
             if not mapdb.available():
@@ -384,6 +390,22 @@ class Routine:
         except Exception as e:
             print(f'[!] Could not recognise the map from the map data ({e})')
             return None
+
+    def snap_rune(self, pos):
+        """The rune's position with its height set to where the character stands on the platform the rune is on (from
+        the map data), so lining up is judged against that platform and not the loose marker. Unchanged when the map
+        is not recognised or no platform is under the rune."""
+        try:
+            from src.map import mapdb
+            hit = self._hit or self._identify_map()
+            found = mapdb.stand_under(hit, pos[0], pos[1]) if hit else None
+            if found and abs(found[1] - pos[1]) <= 0.15:
+                if abs(found[1] - pos[1]) > 0.005:
+                    print(f'[rune] Lined up with the platform it stands on: height {pos[1]:.3f} -> {found[1]:.3f}')
+                return found
+        except Exception as e:
+            print(f'[rune] Could not use the map data for the rune ({e})')
+        return pos
 
     def _zones_from_map_data(self, minimap, place_y):
         """(waypoints, info, map name) on the map's real platforms, or None when the map data is not there, the map is

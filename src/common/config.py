@@ -50,3 +50,7 @@ listener = None
 
 # Shares the gui to all modules
 gui = None
+
+# False from a Stop until the rune check has looked once after the next Start (so nothing is cast before a rune that is
+# already on the map is known)
+rune_looked = True

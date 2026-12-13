@@ -243,6 +243,8 @@ class Notifier:
             on_cd = cooldown is not None and cooldown.active
             if config.enabled and config.bot.rune_active and on_cd and not getattr(config.bot, 'rune_claiming', False):
                 config.bot.rune_active = False      # the cooldown started or is still running: forget this rune
+            if not config.enabled:
+                config.rune_looked = False          # the next Start has to look for a rune before anything is cast
             if config.enabled and not config.bot.rune_active:
                 minimap = config.capture.minimap.get('minimap') if config.capture.minimap else None
                 if minimap is None:
@@ -276,7 +278,7 @@ class Notifier:
                         self._rune_near_miss(filtered)
                     if matches:
                         abs_rune_pos = (matches[0][0], matches[0][1])
-                        config.bot.rune_pos = utils.convert_to_relative(abs_rune_pos, minimap)
+                        config.bot.rune_pos = config.routine.snap_rune(utils.convert_to_relative(abs_rune_pos, minimap))
                         if config.routine.sequence:
                             distances = list(map(distance_to_rune, config.routine.sequence))
                             index = np.argmin(distances)
@@ -288,6 +290,8 @@ class Notifier:
                         print(f'\n[rune] A rune was found on the minimap at '
                               f'({config.bot.rune_pos[0]:.3f}, {config.bot.rune_pos[1]:.3f})')
                         self._ping('rune_appeared', volume=0.75)
+            if config.enabled and not config.rune_looked and (config.bot.rune_active or config.capture.minimap):
+                config.rune_looked = True           # one whole look has been made (a rune found, or none there)
             time.sleep(RUNE_CHECK_INTERVAL)
 
     def _rune_note(self, key, text, every=20.0):

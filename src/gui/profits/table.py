@@ -108,9 +108,12 @@ class ProfitTable(LabelFrame):
         rate = f'   ({round(100 * ok / total)}% solved)' if total else ''
         self.runes.configure(text=f'Runes     {ok} solved   |   {fail} failed{rate}', fg=theme.TEXT, bg=theme.CARD)
         runs = data.get('runs', 0)
-        compare = (f'The last column is the average of {runs} earlier run{"s" if runs != 1 else ""}; '
+        where = data.get('on_map')
+        compare = (f'The last column is the average of {runs} earlier run{"s" if runs != 1 else ""}'
+                   + (f' on {where}' if where else '') + '; '
                    'green means this run beat it, red means it fell short.') if runs else \
-                  'This is the first run on record. Colors start comparing once there are past runs.'
+                  ((f'No earlier runs on {where} yet. Colors start comparing once there are some.' if where else
+                    'This is the first run on record. Colors start comparing once there are past runs.'))
         if data.get('note'):
             compare = data['note']
         self.note.configure(text=compare, fg=theme.MUTED, bg=theme.CARD)

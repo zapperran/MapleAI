@@ -8,6 +8,7 @@ from src.common.profits import FIELDS, LABELS
 from src.gui import theme
 
 _open = []                  # the one window that may be open
+ALL_MAPS = 'All maps'
 
 
 def open_history(parent):
@@ -50,6 +51,15 @@ class _History:
         self._confirm = None
         top = tk.Frame(win, bg=theme.BG)
         top.pack(fill=tk.BOTH, expand=True, padx=18, pady=(18, 8))
+        pick = tk.Frame(top, bg=theme.BG)
+        pick.pack(fill=tk.X, pady=(0, 6))
+        tk.Label(pick, text='Map', bg=theme.BG, fg=theme.MUTED, font=theme.bold_font(10)).pack(side=tk.LEFT)
+        self.map_var = tk.StringVar(value=ALL_MAPS)
+        self.map_box = ttk.Combobox(pick, textvariable=self.map_var, state='readonly', width=34, values=[ALL_MAPS])
+        self.map_box.pack(side=tk.LEFT, padx=(8, 0))
+        self.map_box.bind('<<ComboboxSelected>>', lambda e: self.reload())
+        self.average = tk.Label(pick, anchor='e', bg=theme.BG, fg=theme.MUTED, font=theme.bold_font(10))
+        self.average.pack(side=tk.RIGHT)
         self.head = tk.Label(top, anchor='w', bg=theme.BG, fg=theme.MUTED, font=theme.bold_font(10))
         self.head.pack(fill=tk.X)
         body = tk.Frame(top, bg=theme.BG)
@@ -79,7 +89,16 @@ class _History:
 
     # ---- list ------------------------------------------------------------------------------------
     def reload(self):
-        self.runs = profits.load_runs()
+        self.all_runs = profits.load_runs()
+        names = sorted({r.get('map') for r in self.all_runs if r.get('map')})
+        self.map_box.configure(values=[ALL_MAPS] + names)
+        if self.map_var.get() not in names:
+            self.map_var.set(ALL_MAPS)
+        chosen = self.map_var.get()
+        self.runs = self.all_runs if chosen == ALL_MAPS else [r for r in self.all_runs if r.get('map') == chosen]
+        avg = profits.averages(self.runs) if self.runs else None
+        self.average.configure(text=('Average: ' + '   '.join(f'{LABELS[f]} {profits.fmt_rate(f, avg[f])} / Hr'
+                                                              for f in FIELDS if avg[f] is not None)) if avg else '')
         self.list.delete(0, tk.END)
         heads = ['When'.ljust(18), 'Time'.ljust(9)] + [f'{LABELS[f]} / Hr'.rjust(16) for f in FIELDS] + ['Map']
         self.head.configure(text='   '.join(heads) if self.runs else '')
@@ -127,7 +146,10 @@ class _History:
             return
         self.win.after_cancel(self._confirm)
         self._confirm = None
-        profits.clear_runs()
+        if self.map_var.get() == ALL_MAPS:
+            profits.clear_runs()
+        else:
+            profits.remove_runs(self.runs)               # only the runs of the map being shown
         self._changed()
 
     def _cancel_confirm(self):

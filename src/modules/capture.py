@@ -43,7 +43,7 @@ MM_MATCH_SCALES = (1.0, 0.9, 1.1, 0.8, 1.2, 0.75, 0.7, 1.3, 0.65, 0.6, 1.5, 1.75
 PLAYER_MATCH_THRESHOLD = 0.8
 PLAYER_MATCH_SCALES = (0.75, 0.85, 1.0, 1.15, 1.3, 1.5)
 PLAYER_RESCAN_EVERY = 3.0       # seconds between tries of every marker size (in between, the size found is used)
-PERF_EVERY = 60.0               # seconds between the speed lines in the log while running
+PERF_EVERY = 30.0               # seconds between the speed lines in the log while running
 
 # How often the capture thread grabs the screen. Grabbing the whole game window many times a second
 # can make the mouse cursor flicker on Windows, so the whole window is only grabbed now and then

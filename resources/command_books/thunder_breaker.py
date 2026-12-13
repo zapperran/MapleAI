@@ -464,10 +464,16 @@ def _moving_pause():
     return bool(not CHAIN_WHILE_MOVING and getattr(config, 'moving', False))
 
 
+def _unlooked():
+    """True right after Start until the rune check has looked at the minimap once: a rune that is already on the map
+    must be known before anything is cast."""
+    return not getattr(config, 'rune_looked', True)
+
+
 def _attack_active():
     """True while the background attacker is running and not paused."""
     t = getattr(config, 'tb_thread', None)
-    return bool(t and t.is_alive() and config.enabled and not _precise() and not _moving_pause()
+    return bool(t and t.is_alive() and config.enabled and not _precise() and not _moving_pause() and not _unlooked()
                 and not getattr(config, 'tb_pause', 0) and not getattr(config, 'attack_paused', False))
 
 
@@ -493,7 +499,7 @@ def _cooldown_tracker():
 
 def _stop_casting():
     return (not config.enabled or getattr(config, 'tb_pause', 0) or getattr(config, 'attack_paused', False)
-            or _precise() or _moving_pause())
+            or _precise() or _moving_pause() or _unlooked())
 
 
 # --- Casting cooldown skills reliably. The game ignores a skill key pressed while the previous skill is still
@@ -957,9 +963,34 @@ def _platform_span(target):
     return span
 
 
+_drop_said = {}
+
+
+def _data_drop_aim(target):
+    """Where to stand for the drop, from the game's own map data: the middle of the stretch where the platform the
+    character is on lies straight above the one below. None when the map is not recognised or the two do not overlap
+    (the older way of aiming is used then)."""
+    try:
+        hit = getattr(config.routine, '_hit', None)
+        if not hit:
+            return None
+        from src.map import mapdb
+        x, text = mapdb.drop_x(hit, config.player_pos, target)
+        _drop_said['blocked'] = x is None and 'overlap' in text
+        if text != _drop_said.get('text'):
+            _drop_said['text'] = text
+            print(f'[thunder_breaker] drop: {text}')
+        return x
+    except Exception:
+        return None
+
+
 def _drop_aim(target, tries=0):
     """Where to stand for a drop onto the rune's platform: the rune's x, pulled in from the platform's edge (a drop
     that starts beside the platform falls past it, to the level below). The last bit is walked after landing."""
+    found = _data_drop_aim(target)
+    if found is not None:
+        return found
     span = _platform_span(target)
     if span is None:
         return target[0]
@@ -1106,6 +1137,8 @@ def _drop_once(target):
     if abs(ax - config.player_pos[0]) > 0.012:
         _walk_to_x(ax, tol=0.01, timeout=2.0)
     _settle(0.05, 0.5, force=True)
+    if target[1] - config.player_pos[1] <= LEVEL_STEP_MIN:
+        return None                         # it is no longer above the target (it fell, or landed lower): no Down at all
     y0 = config.player_pos[1]
     fell = False
     try:
@@ -1166,6 +1199,15 @@ def _go_down(target):
     level = round(config.player_pos[1], 2)
     if time.time() < _no_drop.get(level, 0.0):
         return False
+    if target[1] - config.player_pos[1] <= LEVEL_STEP_MIN:
+        return False                        # already level with the target or below it: there is nothing to drop to
+    _data_drop_aim(target)
+    if _drop_said.get('blocked'):
+        # The map data says the platform below is not under this one: a drop from here cannot land on it, so Down is not
+        # pressed at all (the same as a failed drop, without the failing)
+        _no_drop[level] = time.time() + NO_DROP_TIME
+        print(f'[thunder_breaker] no drop from this level (y={level:.2f}): the target is not under it, so Down is not pressed')
+        return False
     for attempt in range(2 if not _precise() else TRANSITION_TRIES):
         if not config.enabled or _rune_interrupt_for_travel():
             return False
@@ -1173,6 +1215,9 @@ def _go_down(target):
             if attempt:
                 _rope_try['n'] = attempt
             fell = _drop_once(target)
+            if fell is None:
+                print('[thunder_breaker] no drop: the character is no longer above the target, so Down is not pressed')
+                return False
             if fell:
                 _air_until(target, falling=True)    # the chain carries on while far above the aimed level
             _settle(0.3, 1.4, force=True)
