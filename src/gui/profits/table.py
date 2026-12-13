@@ -65,8 +65,8 @@ class ProfitTable(LabelFrame):
         widget.configure(fg=fg, bg=theme.CARD)
 
     def retheme(self):
-        if self._last is not None:
-            self.render(self._last)
+        super().retheme()                     # the panel itself (its glass picture) ...
+        self.render(self._last)               # ... then the table in it; None draws the empty table
 
     def render(self, data):
         """Draws DATA (see tracker.build). None draws the empty table."""
@@ -87,7 +87,6 @@ class ProfitTable(LabelFrame):
         for field, cells in self._labels.items():
             row = data['rows'].get(field) or {}
             self._paint(cells['name'], COLORS[field])
-            started = row.get('start')
             for key in ('start', 'now'):
                 cells[key].configure(text=profits.fmt_value(field, row.get(key)))
                 self._paint(cells[key], theme.TEXT if row.get(key) is not None else theme.MUTED)

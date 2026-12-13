@@ -94,16 +94,6 @@ def _text(engine, img):
     return None, 0.0
 
 
-def parse_number(text, max_digits=13):
-    """'4,510,102,829' -> 4510102829. None when it does not look like a number."""
-    if not text:
-        return None
-    digits = re.sub(r'[^0-9]', '', text)
-    if not digits or len(digits) > max_digits:
-        return None
-    return int(digits)
-
-
 def parse_exp(text):
     """'1,094.501,212,948 [2.957%]' -> 2.957. None when there is no percentage."""
     if not text:

@@ -1,7 +1,8 @@
 """Key boxes that are bound to a saved setting, and the Controls panel."""
 
 import tkinter as tk
-from src.common import config
+from tkinter import ttk
+from src.common import config, prefs
 from src.gui import theme
 from src.gui.keybox import KeyBox
 from src.gui.interfaces import LabelFrame, Frame
@@ -41,18 +42,27 @@ class Controls(LabelFrame):
                       'New routine does the same as File > New Routine: it clears the points of this map, and '
                       'new ones are placed when you press Start. Activity log popup opens the log as its own small window '
                       'that you can copy from (the key closes it again; it steps aside while the View page is '
-                      'showing).\n\n'
-                      'Leave Compact mode, New routine or Activity log popup empty to turn its key off.')
+                      'showing). Profit popup does the same for the run\'s numbers, and Hide window hides or shows this window '
+                      '(less for the computer to draw while you play).\n\n'
+                      'Hide this window while running hides it when you press Start and brings it back when the run '
+                      'ends; the profit popup shows meanwhile.\n\n'
+                      'Leave any key except Start / stop, Record position and Interact empty to turn it off.')
         rows = (('Start / stop', config.listener, 'Start/stop', False),
                 ('Record position', config.listener, 'Record position', False),
                 ('Interact (NPC / Gather)', config.bot, 'Interact', False),
                 ('Compact mode', config.listener, 'Compact mode', True),
                 ('New routine', config.listener, 'New routine', True),
-                ('Activity log popup', config.listener, 'Log popup', True))
+                ('Activity log popup', config.listener, 'Log popup', True),
+                ('Hide window', config.listener, 'Hide window', True),
+                ('Profit popup', config.listener, 'Profit popup', True))
+        self.hide_run = tk.BooleanVar(value=prefs.get('hide_on_run', False))
+        ttk.Checkbutton(self, text='Hide this window while running (only the profit popup shows)',
+                        variable=self.hide_run, command=lambda: prefs.set('hide_on_run', bool(self.hide_run.get()))
+                        ).pack(side=tk.BOTTOM, anchor='w', padx=8, pady=(4, 0))
         grid = Frame(self)
         grid.pack(fill='both', expand=True)
         grid.columnconfigure((0, 1), weight=1, uniform='c')
-        grid.rowconfigure((0, 1, 2), weight=1)
+        grid.rowconfigure((0, 1, 2, 3), weight=1)
         for i, (text, target, name, clearable) in enumerate(rows):
             cell = Frame(grid)
             cell.grid(row=i // 2, column=i % 2, sticky='ew', padx=6, pady=4)

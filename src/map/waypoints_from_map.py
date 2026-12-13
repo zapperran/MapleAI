@@ -394,29 +394,6 @@ def _add_dim_pieces(surf, img, clean):
     return out
 
 
-def _join_fragments(surf):
-    """Pieces of one platform that the finder cut apart (a gap, a sprite on it): same height, close together."""
-    surf = sorted(surf, key=lambda p: (p['top'], p['x0']))
-    wide = max([p['x1'] - p['x0'] for p in surf] or [0])
-    out = []
-    for p in surf:
-        if p['x1'] - p['x0'] >= 0.8 * wide:
-            out.append(dict(p))
-            continue
-        for q in out:
-            if q['x1'] - q['x0'] >= 0.8 * wide:
-                continue
-            gap = max(p['x0'] - q['x1'], q['x0'] - p['x1'])
-            if abs(p['top'] - q['top']) <= 3 and gap <= 12 and max(p['x1'], q['x1']) - min(p['x0'], q['x0']) <= 90:
-                q['x0'], q['x1'] = min(p['x0'], q['x0']), max(p['x1'], q['x1'])
-                q['top'] = min(p['top'], q['top'])
-                q['cols'] = sorted(set(q['cols']) | set(p['cols'])) if hasattr(q['cols'], '__iter__') else q['cols']
-                break
-        else:
-            out.append(dict(p))
-    return out
-
-
 def _find_surfaces(img):
     """The platforms of a live minimap, found on the brightened picture and on the plain one and merged. What lies in
     the top rows (a ceiling, a beam, a cloud) is only believed when the plain picture shows it too."""

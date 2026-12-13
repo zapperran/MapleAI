@@ -2,11 +2,10 @@
 
 from src.common import config, settings, utils, mapcache
 import csv
-import json
 import os
 import re
 from os.path import splitext, basename
-from src.routine.components import Point, Label, Jump, Setting, Command, SYMBOLS, SkillRotation
+from src.routine.components import Point, Label, Jump, Command, SYMBOLS, SkillRotation
 from src.routine.layout import Layout
 import random
 
@@ -111,99 +110,6 @@ class Routine:
 
         target = self.sequence[i]
         target.commands.append(c)
-
-    @dirty
-    @update
-    def move_component_up(self, i):
-        """Moves the component at index I upward if possible."""
-
-        if i > 0:
-            temp_s = self.sequence[i-1]
-            temp_d = self.display[i-1]
-            self.sequence[i-1] = self.sequence[i]
-            self.display[i-1] = self.display[i]
-            self.sequence[i] = temp_s
-            self.display[i] = temp_d
-            return i - 1
-        return i
-
-    @dirty
-    @update
-    def move_component_down(self, i):
-        if i < len(self.sequence) - 1:
-            temp_s = self.sequence[i+1]
-            temp_d = self.display[i+1]
-            self.sequence[i+1] = self.sequence[i]
-            self.display[i+1] = self.display[i]
-            self.sequence[i] = temp_s
-            self.display[i] = temp_d
-            return i + 1
-        return i
-
-    @dirty
-    @update
-    def move_command_up(self, i, j):
-        """
-        Within the Point at routine index I, moves the Command at index J upward
-        if possible and updates the Edit UI.
-        """
-
-        point = self.sequence[i]
-        if j > 0:
-            temp = point.commands[j-1]
-            point.commands[j-1] = point.commands[j]
-            point.commands[j] = temp
-            return j - 1
-        return j
-
-    @dirty
-    @update
-    def move_command_down(self, i, j):
-        point = self.sequence[i]
-        if j < len(point.commands) - 1:
-            temp = point.commands[j+1]
-            point.commands[j+1] = point.commands[j]
-            point.commands[j] = temp
-            return j + 1
-        return j
-
-    @dirty
-    @update
-    def delete_component(self, i):
-        """Deletes the Component at index I."""
-
-        self.sequence.pop(i)
-        self.display.pop(i)
-
-    @dirty
-    @update
-    def delete_command(self, i, j):
-        """Within the Point at routine index I, deletes the Command at index J."""
-
-        point = self.sequence[i]
-        point.commands.pop(j)
-
-    @update
-    def update_component(self, i, new_kwargs):
-        target = self.sequence[i]
-        try:
-            target.update(**new_kwargs)
-            self.display[i] = str(target)
-            self.dirty = True
-        except (ValueError, TypeError) as e:
-            print(f"\n[!] Found invalid arguments for '{target.__class__.__name__}':")
-            print(f"{' ' * 4} -  {e}")
-
-    @update
-    def update_command(self, i, j, new_kwargs):
-        target = self.sequence[i].commands[j]
-        try:
-            target.update(**new_kwargs)
-            self.display[i] = str(self.sequence[i])
-            self.dirty = True
-        except (ValueError, TypeError) as e:
-            print(f"\n[!] Found invalid arguments for '{target.__class__.__name__}':")
-            print(f"{' ' * 4} -  {e}")
 
     @utils.run_if_enabled
     def step(self):
@@ -324,10 +230,6 @@ class Routine:
     def _forget_bottom(self):
         self.bottom_y = None
         config.bottom_y = None
-
-    def switch_map(self):
-        """Kept for older callers: the points of the map on screen are loaded when MapleAI starts."""
-        self.load_saved_for_map()
 
     def save(self, file_path):
         """Encodes and saves the current Routine at location PATH."""
@@ -561,39 +463,6 @@ class Routine:
         source = os.path.basename(map_path) if map_path else "current minimap"
         print(f"[~] Auto routine resolved: {source}, {len(sequence)} waypoints, skill rotation {skill_rotation_duration}s.")
         return True
-
-    @dirty
-    @update
-    def load_waypoints_from_json(self, path, skill_rotation_duration=5):
-        """
-        Load waypoints from a JSON file (e.g. from mark_platform_centers.py output).
-        Each waypoint becomes a Point with SkillRotation(duration=...) as its only command.
-        Call after a command book is loaded (so move/adjust exist).
-        """
-        with open(path, 'r') as f:
-            waypoints = json.load(f)
-        sequence = []
-        for w in waypoints:
-            p = Point(
-                x=w['x'], y=w['y'],
-                frequency=1, skip='False', adjust='True'
-            )
-            p.commands = [SkillRotation(duration=skill_rotation_duration)]
-            sequence.append(p)
-        self.sequence = sequence
-        self.display = [str(x) for x in sequence]
-        self.labels = {}
-        self.index = 0
-        self.path = path
-
-    @staticmethod
-    def get_all_components():
-        """Returns a dictionary mapping all creatable Components to their names."""
-
-        options = config.bot.command_book.dict.copy()
-        for e in (Point, Label, Jump, Setting):
-            options[e.__name__.lower()] = e
-        return options
 
     def __getitem__(self, i):
         return self.sequence[i]

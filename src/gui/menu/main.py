@@ -11,5 +11,7 @@ class Menu(tk.Menu):
         super().__init__(parent, **kwargs)
 
         self.file = File(self, tearoff=0)
-        self.update = Update(self, tearoff=0)
-        self.theme = Appearance(self, tearoff=0)
+        # One System button: Update (GitHub) and Theme open from it as drop-downs
+        self.system = tk.Menu(self, tearoff=0)
+        self.update = Update(self.system, tearoff=0)
+        self.theme = Appearance(self.system)

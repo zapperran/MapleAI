@@ -73,12 +73,3 @@ class Status(LabelFrame):
     def set_routine(self, string):
         """Kept so older code that still calls it does not break. The routine is automatic now."""
         pass
-
-    def set_minimap(self, string):
-        """Kept so older code that still calls it does not break. There is no minimap row any more."""
-        pass
-
-
-def _num(label):
-    tail = label.rsplit(' ', 1)[-1]
-    return int(tail) if tail.isdigit() else 0

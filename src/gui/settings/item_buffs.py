@@ -93,11 +93,6 @@ class ItemBuffs(LabelFrame):
         self.settings.set('Familiar pot', sec)
         self.settings.save_config()
 
-    def get_interval_seconds(self, key):
-        """Return interval in seconds for 'Item buff 1'..'Item buff 4' or 'Familiar pot'."""
-        return self.settings.get(key)
-
-
 class ItemBuffSettings(Configurable):
     DEFAULT_CONFIG = {
         'Item buff 1': 0,      # Never default

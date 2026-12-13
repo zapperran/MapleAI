@@ -1,5 +1,5 @@
 """KeyBox: a small rounded box for one key. Click it and press the key you want. A key that can be left
-empty shows a small x on the right (or press Backspace / Delete while it is selected) to clear it."""
+empty shows a small x on the right (or press Backspace / Delete while it is selected, or right-click it) to clear it."""
 
 import sys
 import tkinter as tk
@@ -45,6 +45,7 @@ class KeyBox(tk.Canvas):
                                    font=tkfont.Font(family=theme.FONT, size=11, weight='bold'),
                                    fill=theme.RUBY_LIGHT)
         self.bind('<ButtonRelease-1>', self._click)
+        self.bind('<ButtonRelease-3>', self._right_click)
         self.bind('<KeyPress>', self._key)
         self.bind('<FocusOut>', lambda e: self._listen(False))
         self.bind('<Enter>', lambda e: self._draw(hover=True))
@@ -78,6 +79,16 @@ class KeyBox(tk.Canvas):
             return
         self.focus_set()
         self._listen(True)
+
+    def _right_click(self, _event=None):
+        """Right-click: bound to nothing (the key is turned off). Keys that must have a key say so instead."""
+        self._listen(False)
+        if not self._value:
+            return
+        if self._clearable:
+            self._change('')
+        else:
+            print('[!] This one needs a key, so it cannot be set to nothing. Click it and press another key instead.')
 
     def _listen(self, on):
         self._listening = on

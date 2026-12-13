@@ -155,6 +155,35 @@ def close_game(name):
     return not any(_alive(p) for p in pids)
 
 
+SNAPSHOT_FOLDER = 'failed_detections'       # never uploaded by the GitHub push
+SNAPSHOTS_KEPT = 20
+
+
+def snapshot(reason):
+    """Saves a picture of the whole desktop (every screen) just before the run is ended, so what happened can be
+    looked at afterwards. Returns the file name, or None. Never raises: this must not get in the way of closing."""
+    try:
+        import mss
+        import mss.tools
+        os.makedirs(SNAPSHOT_FOLDER, exist_ok=True)
+        slug = ''.join(c if c.isalnum() else '_' for c in reason)[:40].strip('_') or 'ended'
+        path = os.path.join(SNAPSHOT_FOLDER, f"ended_{time.strftime('%Y-%m-%d_%H-%M-%S')}_{slug}.png")
+        with mss.mss() as sct:
+            shot = sct.grab(sct.monitors[0])                # monitor 0 = all screens together
+            mss.tools.to_png(shot.rgb, shot.size, level=1, output=path)
+        old = sorted(f for f in os.listdir(SNAPSHOT_FOLDER) if f.startswith('ended_'))[:-SNAPSHOTS_KEPT]
+        for f in old:
+            try:
+                os.remove(os.path.join(SNAPSHOT_FOLDER, f))
+            except OSError:
+                pass
+        print(f'[~] Saved a picture of the desktop: {path}')
+        return path
+    except Exception as e:
+        print(f'[~] Could not save a picture of the desktop: {e}')
+        return None
+
+
 #################################
 #         The watcher           #
 #################################
@@ -192,7 +221,6 @@ class Safety:
 
     def _main(self):
         self.ready = True
-        seen = clear = None
         while True:
             try:
                 time.sleep(CHECK_EVERY)
@@ -336,6 +364,7 @@ class Safety:
         if reaction == 'Only warn me':
             print(f'[!] Safety: {log}')
             return
+        snapshot(log)                       # the screen as it is right now, before anything is stopped or closed
         self.paused = False
         if config.enabled:
             Listener.toggle_enabled()

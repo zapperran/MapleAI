@@ -67,7 +67,11 @@ class View(Tab):
             self.left.grid_configure(padx=(0, 12))
 
     def _refresh(self):
-        """Updates the live parts of this page a few times per second."""
+        """Updates the live parts of this page a few times per second (only while the page is showing: the log reads
+        everything it missed the moment it is back, so nothing is lost)."""
+        if not self.winfo_ismapped():
+            self.after(250, self._refresh)
+            return
         for part in (self.banner, self.live, self.combat, self.log):
             try:
                 part.refresh()

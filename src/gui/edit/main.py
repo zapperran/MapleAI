@@ -14,7 +14,7 @@ from src.gui import theme
 
 class Edit(Tab):
     def __init__(self, parent, **kwargs):
-        super().__init__(parent, 'Edit', **kwargs)
+        super().__init__(parent, 'Routing', **kwargs)
 
         # Laid out like the View page: the minimap on top-left, with the routine and the editor under it;
         # the position and the recorded positions in a column on the right.
@@ -185,85 +185,6 @@ class Editor(LabelFrame):
             button.pack(pady=5)
         else:
             self.create_disabled_entry()
-
-    def create_add_prompt(self):
-        """Creates a UI that asks the user to select a class to create."""
-
-        self.contents.destroy()
-        self.vars = {}
-        self.contents = Frame(self)
-        self.contents.grid(row=0, column=0, sticky=tk.EW, padx=5)
-
-        title = tk.Entry(self.contents, justify=tk.CENTER)
-        title.pack(expand=True, fill='x', pady=(5, 2))
-        title.insert(0, f"Creating new ...")
-        title.config(state=tk.DISABLED)
-
-        options = config.routine.get_all_components()
-        var = tk.StringVar(value=tuple(options.keys()))
-
-        def update_search(*_):
-            value = input_var.get().strip().lower()
-            if value == '':
-                var.set(tuple(options.keys()))
-            else:
-                new_options = []
-                for key in options:
-                    if key.lower().startswith(value):
-                        new_options.append(key)
-                var.set(new_options)
-
-        def on_entry_return(e):
-            value = e.widget.get().strip().lower()
-            if value in options:
-                self.create_add_ui(options[value], sticky=True)
-            else:
-                print(f"\n[!] '{value}' is not a valid Component.")
-
-        def on_entry_down(_):
-            display.focus()
-            display.selection_set(0)
-
-        def on_display_submit(e):
-            w = e.widget
-            selects = w.curselection()
-            if len(selects) > 0:
-                value = w.get(int(selects[0]))
-                if value in options:
-                    self.create_add_ui(options[value], sticky=True)
-
-        def on_display_up(e):
-            selects = e.widget.curselection()
-            if len(selects) > 0 and int(selects[0]) == 0:
-                user_input.focus()
-
-        # Search bar
-        input_var = tk.StringVar()
-        user_input = tk.Entry(self.contents, textvariable=input_var)
-        user_input.pack(expand=True, fill='x')
-        user_input.insert(0, 'Search for a component')
-        user_input.bind('<FocusIn>', lambda _: user_input.selection_range(0, 'end'))
-        user_input.bind('<Return>', on_entry_return)
-        user_input.bind('<Down>', on_entry_down)
-        input_var.trace('w', update_search)         # Show filtered results in real time
-        user_input.focus()
-
-        # Display search results
-        results = Frame(self.contents)
-        results.pack(expand=True, fill='both', pady=(1, 0))
-
-        scroll = tk.Scrollbar(results)
-        scroll.pack(side=tk.RIGHT, fill='both')
-
-        display = tk.Listbox(results, listvariable=var,
-                             activestyle='none',
-                             yscrollcommand=scroll.set)
-        display.bind('<Double-1>', on_display_submit)
-        display.bind('<Return>', on_display_submit)
-        display.bind('<Up>', on_display_up)
-        display.pack(side=tk.LEFT, expand=True, fill='both')
-
-        scroll.config(command=display.yview)
 
     def create_add_ui(self, component, sticky=False, kwargs=None):
         """

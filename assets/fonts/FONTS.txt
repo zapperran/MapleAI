@@ -1,0 +1,8 @@
+Fonts bundled with MapleAI (all under the SIL Open Font License 1.1, see OFL.txt):
+  Bubblegum Sans      - the default MapleAI title and panel titles
+  Press Start 2P      - NES and Arcade themes
+  Silkscreen          - Gameboy and Pixel Quest themes
+  VT323               - C64, CRT Amber, Terminal and Virtual Boy themes
+  Bangers             - Comic Pop, Pop Art, Mint Chip and Grape Soda themes
+  Bungee              - Hazard theme
+  Architects Daughter - Blueprint theme

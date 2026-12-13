@@ -83,23 +83,12 @@ def main():
         time.sleep(0.01)
 
     capture.start()
+    # The other services only need the minimap once a run starts, so they start now, while the minimap is searched for
+    for service in (notifier, listener, safety, tracker):
+        service.start()
     _wait_for_minimap(capture)
-
-    notifier.start()
-    while not notifier.ready:
-        time.sleep(0.01)
-
-    listener.start()
-    while not listener.ready:
-        time.sleep(0.01)
-
-    safety.start()
-    while not safety.ready:
-        time.sleep(0.01)
-
-    tracker.start()
-    while not tracker.ready:
-        time.sleep(0.01)
+    while not all(service.ready for service in (notifier, listener, safety, tracker)):
+        time.sleep(0.005)
 
     print('\n[~] Successfully initialized MapleAI')
 

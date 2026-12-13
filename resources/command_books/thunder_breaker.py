@@ -1271,7 +1271,6 @@ def skill_rotation_main_attack(main_key, duration):
 ADJUST_X_TOL = 0.009          # about 1.5 minimap pixels
 ADJUST_UP_Y = 0.06           # the rune this much higher than the character: go up
 ADJUST_DROP_Y = 0.09         # the character this much higher than the rune: drop down
-ADJUST_Y_TOL = 0.05           # one minimap pixel in y is ~0.014: only change level when clearly on another one
 _walk_speed = [0.45]          # minimap fraction per second of key hold; learned while running
 ASCENT_GRACE = 4.0            # seconds after going up during which the character is never sent back down
 _last_ascent = [0.0]
@@ -1367,7 +1366,6 @@ class Adjust(Command):
     def _adjust(self):
         counter = self.max_steps
         toggle = True
-        y_tol = ADJUST_Y_TOL
         while config.enabled and counter > 0:
             d_x = self.target[0] - config.player_pos[0]
             d_y = self.target[1] - config.player_pos[1]

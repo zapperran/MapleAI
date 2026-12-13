@@ -1,6 +1,5 @@
 """Displays MapleAI's current settings and allows the user to edit them."""
 
-import tkinter as tk
 from src.gui.settings.pets import Pets
 from src.gui.settings.item_buffs import ItemBuffs
 from src.gui.settings.bindings import Controls

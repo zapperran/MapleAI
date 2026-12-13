@@ -15,7 +15,9 @@ class Listener(Configurable):
         'Record position': 'f7',
         'Compact mode': 'f6',           # shows / hides the small window; works while the game is in front
         'New routine': 'f8',            # the same as File > New Routine, without the menu (empty = no key)
-        'Log popup': 'f9'               # the Activity log as its own small window, on / off (empty = no key)
+        'Log popup': 'f9',              # the Activity log as its own small window, on / off (empty = no key)
+        'Hide window': 'f10',           # hides / shows the MapleAI window (empty = no key)
+        'Profit popup': 'f11'           # the run's profits as a small window, on / off (empty = no key)
     }
     BLOCK_DELAY = 1         # Delay after blocking restricted button press
 
@@ -28,9 +30,7 @@ class Listener(Configurable):
         self.enabled = False
         self.ready = False
         self.block_time = 0
-        self._compact_down = False
-        self._new_down = False
-        self._log_down = False
+        self._held = {}                 # hotkey name -> is it down right now (one press = one action)
         self.thread = threading.Thread(target=self._main)
         self.thread.daemon = True
 
@@ -53,24 +53,20 @@ class Listener(Configurable):
         while True:
             try:
                 if self.enabled:
-                    key = self.config.get('Compact mode')       # one press = one switch (holding it does nothing more)
-                    down = bool(key) and kb.is_pressed(key)
-                    if down and not self._compact_down:
+                    if self._once('Compact mode'):                  # one press = one switch (holding it does nothing more)
                         Listener.toggle_compact()
-                    self._compact_down = down
-                    key = self.config.get('New routine')
-                    down = bool(key) and kb.is_pressed(key)
-                    if down and not self._new_down:
+                    if self._once('New routine'):
                         if config.enabled:
                             print("\n[!] Cannot use 'New routine' while MapleAI is enabled")
                         else:
                             Listener.new_routine()
-                    self._new_down = down
-                    key = self.config.get('Log popup')
-                    down = bool(key) and kb.is_pressed(key)
-                    if down and not self._log_down:
-                        Listener.toggle_log_popup()         # works during a run too: it only shows the log
-                    self._log_down = down
+                    # these only show or hide windows, so they work during a run too
+                    if self._once('Log popup'):
+                        Listener.post_to_window('toggle_log_popup')
+                    if self._once('Hide window'):
+                        Listener.post_to_window('toggle_hide_window')
+                    if self._once('Profit popup'):
+                        Listener.post_to_window('toggle_profit_popup')
                     if kb.is_pressed(self.config['Start/stop']):
                         Listener.toggle_enabled()
                     elif self.restricted_pressed('Record position'):
@@ -83,6 +79,21 @@ class Listener(Configurable):
                     raise
                 print('\n[!] Listener: system resource hiccup (1450), continuing...')
                 time.sleep(0.5)
+
+    def _once(self, name):
+        """True once when the key bound to NAME goes down (not again until it has been let go). No key = never."""
+        key = self.config.get(name)
+        down = bool(key) and kb.is_pressed(key)
+        fired = down and not self._held.get(name, False)
+        self._held[name] = down
+        return fired
+
+    @staticmethod
+    def post_to_window(method):
+        """Asks the window to run its METHOD (it does it on its own thread: Tk must not be driven from here)."""
+        gui = getattr(config, 'gui', None)
+        if gui is not None:
+            gui.post(getattr(gui, method))
 
     def restricted_pressed(self, action):
         """Returns whether the key bound to ACTION is pressed only if the bot is disabled."""
@@ -159,13 +170,6 @@ class Listener(Configurable):
         gui = getattr(config, 'gui', None)
         if gui is not None:
             gui.request_compact_toggle()
-
-    @staticmethod
-    def toggle_log_popup():
-        """The 'Log popup' key: the Activity log window on / off. The window does it on its own thread."""
-        gui = getattr(config, 'gui', None)
-        if gui is not None:
-            gui.post(gui.toggle_log_popup)
 
     @staticmethod
     def new_routine():

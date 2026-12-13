@@ -8,26 +8,14 @@ copied to send along when something goes wrong.
       is left out of screen captures during a run like the other MapleAI windows, so the minimap is never read from it.
     - Copy copies what is selected, or the whole log when nothing is selected."""
 
-import os
 import tkinter as tk
 from tkinter import ttk
-from src.common import config, prefs
-from src.gui import theme, console
+from src.common import prefs
+from src.gui import theme, console, popup
+from src.gui.view.log import ActivityLog, style_of
 
-NOISY = ('[thunder_breaker] step ', '[thunder_breaker] fighting', '[thunder_breaker] nudge',
-         '[rune align] attempt', '[rune align] within', '[thunder_breaker] build loaded')
+NOISY = ActivityLog.NOISY
 MAX_LINES = 1500
-GWL_EXSTYLE, WS_EX_NOACTIVATE = -20, 0x08000000
-
-
-def _style(line):
-    if line.startswith('[!]') or 'Traceback' in line or 'Error' in line:
-        return 'warn'
-    if 'Solution found' in line or 'Started' in line:
-        return 'good'
-    if line.startswith('[~]') or line.startswith('[rune]') or line.startswith(' ~'):
-        return 'info'
-    return 'dim'
 
 
 class LogPopup:
@@ -39,6 +27,7 @@ class LogPopup:
         self._pinned = True
         self.win = None
         self._build()
+        theme.on_retheme(self.retheme)       # not a widget, so the theme change has to tell it
         self._tick()
 
     # ---- window ----------------------------------------------------------------------------------
@@ -102,54 +91,15 @@ class LogPopup:
         except Exception:
             win.geometry('620x380+80+90')
         win.bind('<Configure>', self._remember_geometry, add='+')
-        self._no_activate()
-        try:                                # left out of screen captures during a run, like the other windows
-            gui._reports = [w for w in getattr(gui, '_reports', []) if w.winfo_exists()] + [win]
-        except Exception:
-            pass
+        popup.no_activate(win)
+        win.retheme = self.retheme          # the theme switch calls this (the text colors are tags, not widget colors)
+        popup.keep_out_of_captures(gui, win)
 
     def _tags(self):
         self.text.tag_config('warn', foreground=theme.LOG_WARN)
         self.text.tag_config('good', foreground=theme.LOG_GOOD)
         self.text.tag_config('info', foreground=theme.LOG_INFO)
         self.text.tag_config('dim', foreground=theme.LOG_DIM)
-
-    def _no_activate(self):
-        """Clicking the window must not move the keyboard from the game (the bot's key presses go to whatever window
-        has it). Windows only."""
-        if os.name != 'nt':
-            return
-        try:
-            import ctypes
-            self.win.update_idletasks()
-            hwnd = ctypes.windll.user32.GetParent(self.win.winfo_id()) or self.win.winfo_id()
-            style = ctypes.windll.user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
-            ctypes.windll.user32.SetWindowLongW(hwnd, GWL_EXSTYLE, style | WS_EX_NOACTIVATE)
-        except Exception:
-            pass
-
-    @staticmethod
-    def _foreground():
-        """The window that has the keyboard right now (the game), so it can be given back after showing the popup."""
-        if os.name != 'nt':
-            return None
-        try:
-            import ctypes
-            return ctypes.windll.user32.GetForegroundWindow()
-        except Exception:
-            return None
-
-    def _give_back(self, previous):
-        """Showing a window can pull the keyboard to it: if it did, hand it straight back to the game."""
-        if not previous:
-            return
-        try:
-            import ctypes
-            self.win.update_idletasks()
-            if ctypes.windll.user32.GetForegroundWindow() != previous:
-                ctypes.windll.user32.SetForegroundWindow(previous)
-        except Exception:
-            pass
 
     def _remember_geometry(self, _event=None):
         if self.shown and self.win.state() == 'normal':
@@ -174,6 +124,8 @@ class LogPopup:
         self.sync()
 
     def _view_showing(self):
+        if getattr(self.gui, '_hidden', False):
+            return False                    # the main window is hidden: this is the only log there is
         try:
             return self.gui.navigation.select() == str(self.gui.view)
         except Exception:
@@ -183,13 +135,7 @@ class LogPopup:
         """Shows or hides the window: wanted, and the View page (which has the same log) is not showing."""
         want = self.wanted and not self._view_showing()
         if want and not self.shown:
-            previous = self._foreground()
-            self._no_activate()
-            self.win.deiconify()
-            self.win.attributes('-topmost', True)
-            self.win.lift()
-            self._no_activate()
-            self._give_back(previous)
+            popup.show_without_focus(self.win)
             self.shown = True
             self._last = 0                     # fill it from the start of the recording
             self._pinned = True
@@ -243,7 +189,7 @@ class LogPopup:
                 line = '▶ Started' if 'ENABLED' in line else '■ Stopped'
             if hide and raw.startswith(NOISY):
                 continue
-            rows.append((line, _style(line)))
+            rows.append((line, style_of(line)))
         if not rows:
             return
         self.text.config(state=tk.NORMAL)
@@ -274,8 +220,11 @@ class LogPopup:
                                  f'{" (the selection)" if chosen else ""}. Paste it into your message.')
 
     def retheme(self):
+        """A new theme: the window and the log colors (the line colors are text tags, so they are set again)."""
         self.win.configure(bg=theme.BG)
         self._tags()
+        self.text.configure(bg=theme.LOG_BG, fg=theme.LOG_FG, selectbackground=theme.RUBY)
+        self.note.configure(bg=theme.BG, fg=theme.MUTED)
 
     def _tick(self):
         """Feeds the window about three times a second (only while it is showing)."""

@@ -5,7 +5,7 @@ from tkinter import ttk
 from src.gui import theme
 from src.gui.interfaces import LabelFrame, Frame
 from src.gui.settings.bindings import label
-from src.modules.safety import SafetySettings, REACTIONS, EVENT_REACTIONS, COLORS
+from src.modules.safety import SafetySettings, REACTIONS, EVENT_REACTIONS
 from src.common import config
 
 ROWS = (('Strangers', 'Strangers (red)'), ('Party', 'Party (orange)'), ('Guild', 'Guild (blue)'))

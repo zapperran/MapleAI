@@ -91,11 +91,6 @@ class File(MenuBarItem):
                 session.save(command_book_path=file_path)
 
 
-def theme_name(path):
-    from src.gui import theme
-    return theme.friendly_name(path)
-
-
 def get_routines_dir():
     target = os.path.join(config.RESOURCES_DIR, 'routines', config.bot.command_book.name)
     if not os.path.exists(target):

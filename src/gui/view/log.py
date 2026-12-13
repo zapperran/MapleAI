@@ -4,6 +4,17 @@ from src.gui.interfaces import LabelFrame
 from src.gui import theme, console
 
 
+def style_of(line):
+    """The color tag of an activity-log line (shared by the page's log and the popup)."""
+    if line.startswith('[!]') or 'Traceback' in line or 'Error' in line:
+        return 'warn'
+    if 'Solution found' in line or 'Started' in line:
+        return 'good'
+    if line.startswith('[~]') or line.startswith('[rune]') or line.startswith(' ~'):
+        return 'info'
+    return 'dim'
+
+
 class ActivityLog(LabelFrame):
     """What the bot prints, shown inside the window (the console window still gets it too)."""
 
@@ -68,15 +79,6 @@ class ActivityLog(LabelFrame):
         self.text.delete('1.0', tk.END)
         self.text.config(state=tk.DISABLED)
 
-    def _style(self, line):
-        if line.startswith('[!]') or 'Traceback' in line or 'Error' in line:
-            return 'warn'
-        if 'Solution found' in line or 'Started' in line:
-            return 'good'
-        if line.startswith('[~]') or line.startswith('[rune]') or line.startswith(' ~'):
-            return 'info'
-        return 'dim'
-
     def refresh(self):
         new = console.lines_since(self._last)
         if not new:
@@ -94,7 +96,7 @@ class ActivityLog(LabelFrame):
                 line = '▶ Started' if 'ENABLED' in line else '■ Stopped'
             if hide and raw.startswith(self.NOISY):
                 continue
-            rows.append((line, self._style(line)))
+            rows.append((line, style_of(line)))
         if not rows:
             return
         self.text.config(state=tk.NORMAL)

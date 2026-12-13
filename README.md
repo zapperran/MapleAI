@@ -8,15 +8,15 @@ character on the minimap, and plays by pressing keys, following a route of point
 
 ## Screenshots
 
-All of these use the Neon Blue Red theme (Theme menu); there are twelve to choose from.
+All of these use the Neon Blue Red theme (System > Theme); there are 42 to choose from.
 
 **View (Neon Blue Red theme):** the live minimap, the Live panel, the Activity Log and the attack speed presets.
 
 ![View tab, Neon Blue Red theme](docs/screenshots/view.png)
 
-**Edit (Neon Blue Red theme):** the minimap with its zones, the routine and the recorded positions.
+**Routing (Neon Blue Red theme):** the minimap with its zones, the routine and the recorded positions.
 
-![Edit tab, Neon Blue Red theme](docs/screenshots/edit.png)
+![Routing tab, Neon Blue Red theme](docs/screenshots/edit.png)
 
 **Settings (Neon Blue Red theme):** the skills table, controls, item buffs, pets and the Safety card.
 
@@ -69,7 +69,7 @@ All of these use the Neon Blue Red theme (Theme menu); there are twelve to choos
 
 - **View:** Start/Stop, a live minimap, the character's position, what it is heading for, rune status, uptime and
   runes solved, the attack speed presets, a *Chain skills while moving* tick box and an activity log.
-- **Edit:** the routine (points and their commands), an editor for the selected point, a larger minimap, the
+- **Routing:** the routine (points and their commands), an editor for the selected point, a larger minimap, the
   current position and a list of recorded positions. Recording a position can add it to the routine for you.
 - **Settings:** the controls (Start/stop, Record position, Interact, Compact mode), the Safety reactions and the maximum run time, your in-game key bindings,
   item buffs, pets and the skills table.
@@ -90,8 +90,9 @@ All of these use the Neon Blue Red theme (Theme menu); there are twelve to choos
 ## Setting it up
 
 **Requirements**
-- Set the game to a **1920 x 1080** resolution (in-game Settings > Graphics > Resolution). Other resolutions have not
-  been tested and may not be recognised, because MapleAI matches pictures taken at that size.
+- Run the game **windowed at 1920 x 1080** (in-game Settings > Graphics > Resolution, Fullscreen Toggle off). That is
+  the setup MapleAI was made and tested on. Other resolutions and fullscreen have not been tested and may not be
+  recognised, because MapleAI matches pictures taken at that size.
 - Keep the **Inventory window** open in the bottom right of the game for the Profits tab (meso and NX are read from it).
 - Don't cover the top-left of the game (the minimap) or the top-right (the buff bar) with other windows.
 
@@ -115,7 +116,7 @@ All of these use the Neon Blue Red theme (Theme menu); there are twelve to choos
 ## Placing points
 
 Move your character to a spot, press the **Record position** key (F7 by default) and a point is added at that
-spot. Use points on the platforms you want to hunt on, in a loop. Selecting a point in the Edit tab shows its
+spot. Use points on the platforms you want to hunt on, in a loop. Selecting a point in the Routing tab shows its
 details and lets you change them. You don't have to place points at all: when you press Start on a map with no saved
 points, MapleAI reads the live minimap, finds the platforms and places the points itself (stand on the bottom
 level first). It also does this again by itself after a map change. Points you place yourself are saved for that
@@ -123,7 +124,7 @@ map (MapleAI recognises a map by how its minimap looks) and are used first when 
 
 ## Keeping it up to date
 
-**Update > MapleAI on GitHub** shows what has changed here and on GitHub.
+**System > Update > MapleAI on GitHub** shows what has changed here and on GitHub.
 - **Refresh** checks again, **Update** downloads newer changes and keeps your edits on top.
 - **Push** uploads your changes (class books included). It never uploads `.env`, logs, screenshots or the rest of
   your `resources` folder (routines, layouts, saved keys).

@@ -2,12 +2,10 @@
 
 import math
 import queue
-import time
 import cv2
 import threading
 import numpy as np
 from src.common import config, settings
-from src.common.vkeys import click, press
 from src.common.decorators import run_if_enabled, run_if_disabled
 from random import random
 
@@ -52,21 +50,6 @@ def _frame_to_gray(frame):
     if frame.ndim == 3 and frame.shape[2] == 4:
         frame = cv2.cvtColor(frame, cv2.COLOR_BGRA2BGR)
     return cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-
-
-def single_match(frame, template):
-    """
-    Finds the best match within FRAME.
-    :param frame:       The image in which to search for TEMPLATE.
-    :param template:    The template to match with.
-    :return:            The top-left and bottom-right positions of the best match.
-    """
-    gray = _frame_to_gray(frame)
-    result = cv2.matchTemplate(gray, template, cv2.TM_CCOEFF)
-    _, _, _, top_left = cv2.minMaxLoc(result)
-    w, h = template.shape[::-1]
-    bottom_right = (top_left[0] + w, top_left[1] + h)
-    return top_left, bottom_right
 
 
 def multi_match(frame, template, threshold=0.95):
@@ -128,7 +111,6 @@ def multi_match_multiscale(
     else:
         gray = frame
     th, tw = template.shape[:2]
-    best_scale = 1.0
     best_result = None
     best_max_val = -1.0
 
@@ -145,7 +127,6 @@ def multi_match_multiscale(
         min_val, max_val, _, _ = cv2.minMaxLoc(result)
         if max_val > best_max_val:
             best_max_val = max_val
-            best_scale = s
             best_result = result
             best_w, best_h = w, h
 
@@ -233,19 +214,6 @@ def print_state():
     print('#' * 18)
     print(f"#    {'ENABLED ' if config.enabled else 'DISABLED'}    #")
     print('#' * 18)
-
-
-def closest_point(points, target):
-    """
-    Returns the point in POINTS that is closest to TARGET.
-    :param points:      A list of points to check.
-    :param target:      The point to check against.
-    :return:            The point closest to TARGET, otherwise None if POINTS is empty.
-    """
-
-    if points:
-        points.sort(key=lambda p: distance(p, target))
-        return points[0]
 
 
 def bernoulli(p):

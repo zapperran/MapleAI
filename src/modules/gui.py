@@ -28,12 +28,15 @@ class GUI:
         height = min(GUI.SIZE[1], self.root.winfo_screenheight() - 80)
         self.root.geometry(f'{width}x{height}')
         self._compact = False                  # which layout is showing; it follows the window size
+        self._hidden = False                   # the window is hidden (by the Hide window key or by a run starting)
+        self._hidden_by_run = False
         self._compact_request = False
         self._notices = []                     # (title, text) pairs waiting to be shown
         self._toasts = []                      # (title, text, seconds) small popups that close by themselves
         self._calls = []                       # (function, args) other threads want run on this thread
         self._tab_before_run = None            # the page that was showing when the run started
         self._sync_job = None
+        self._revealed = False                 # False while the pages are built: the window stays invisible until then
         self._full_size = (width, height)      # the size to come back to when the Compact button is pressed again
         self._full_min = (width, height)       # at least this big (or maximized): the full layout, otherwise compact
         self.root.resizable(True, True)
@@ -51,15 +54,14 @@ class GUI:
         self.navigation = ttk.Notebook(self.root)
         self.tabs = theme.PillTabs(top, self.navigation, extras=[
             ('File', lambda b: self._open_menu(b, self.menu.file)),
-            ('Update', lambda b: self._open_menu(b, self.menu.update)),
-            ('Theme', lambda b: self._open_menu(b, self.menu.theme)),
+            ('System', lambda b: self._open_menu(b, self.menu.system)),
         ], toggle=('Compact', self._toggle_compact))
         self.tabs.pack(side=tk.LEFT)
 
         self.view = View(self.navigation)
         self.edit = Edit(self.navigation)
-        self.settings = Settings(self.navigation)
         self.profits = Profits(self.navigation)
+        self.settings = Settings(self.navigation)         # last: the page you open least often
 
         self.tabs.build()
         self.root.minsize(*self._compact_min())
@@ -72,8 +74,6 @@ class GUI:
         # Build every page now, while the window is still invisible, then show it (once)
         self._prewarm()
         self.root.bind('<Configure>', self._on_configure)      # the layout follows the window size from now on
-        # Restore previous session after a short delay (so window is shown)
-        self.root.after(150, self._restore_session)
 
     def _toggle_compact(self):
         self.set_compact(not self._compact)
@@ -101,6 +101,33 @@ class GUI:
             from src.gui.log_popup import LogPopup
             self.log_popup = LogPopup(self)
         self.log_popup.toggle()
+
+    def toggle_profit_popup(self):
+        """The 'Profit popup' key (on the window's own thread): the run's numbers as a small window, on or off."""
+        self._profit_popup().toggle()
+
+    def _profit_popup(self):
+        if getattr(self, 'profit_popup', None) is None:
+            from src.gui.profit_popup import ProfitPopup
+            self.profit_popup = ProfitPopup(self)
+        return self.profit_popup
+
+    def toggle_hide_window(self):
+        """The 'Hide window' key: hides MapleAI's window (less to draw) or brings it back. With no key set there would
+        be no way back, so it does not hide then."""
+        if self._hidden:
+            self._show_window()
+        elif (getattr(config.listener, 'config', {}) or {}).get('Hide window'):
+            self._hide_window()
+
+    def _hide_window(self):
+        self._hidden = True
+        self.root.withdraw()
+
+    def _show_window(self):
+        self._hidden = False
+        self.root.deiconify()
+        self.root.lift()
 
     def request_compact_toggle(self):
         """Called from the keyboard thread: Tk must only be touched on its own thread, so the request is
@@ -160,6 +187,12 @@ class GUI:
         """Start was pressed: show the Profits page and bring this window in front of everything, without taking the
         keyboard from the game."""
         root = self.root
+        if prefs.get('hide_on_run', False):
+            # "Hide this window while running": only the profits popup shows (no drawing, nothing to cover the game)
+            self._hidden_by_run = True
+            self._profit_popup().set_wanted(True, auto=True)
+            self._hide_window()
+            return
         try:
             self._tab_before_run = self.navigation.select()
             self.navigation.select(self.profits)
@@ -173,6 +206,11 @@ class GUI:
     def session_ended(self, data):
         """Stop was pressed: go back to the page that was showing, stop staying on top and show the report."""
         root = self.root
+        if self._hidden_by_run:
+            self._hidden_by_run = False
+            self._show_window()
+            if self._profit_popup().auto:
+                self._profit_popup().set_wanted(False)
         try:
             if self._tab_before_run:
                 self.navigation.select(self._tab_before_run)
@@ -266,6 +304,7 @@ class GUI:
             try:
                 from tkinter import messagebox
                 self.root.deiconify()
+                self._hidden = False                        # a message needs the window
                 messagebox.showwarning(title, text, parent=self.root)
             except Exception as e:
                 print(f'[!] Could not show the message: {e}')
@@ -300,8 +339,14 @@ class GUI:
             prefs.set('compact', on)
 
     def _on_configure(self, event):
+        """Only a change of SIZE matters: moving the window (dragging it by the title bar) sends the same event for
+        every pixel, and none of it needs any work."""
         if event.widget is not self.root or self._sync_job is not None:
             return
+        size = (event.width, event.height)
+        if size == getattr(self, '_last_size', None):
+            return
+        self._last_size = size
         self._sync_job = self.root.after(30, self._sync_layout)
 
     def _sync_layout(self):
@@ -320,14 +365,36 @@ class GUI:
             self._full_size = (w, h)              # remembers the size the person chose
 
     def _apply_layout(self, on):
+        """Switches every page between the full and the compact layout. The window is kept invisible while the pages
+        rearrange and shown once, finished, so the switch is one repaint with no half-built frames in between."""
         self._compact = on
-        for page in (self.view, self.edit, self.settings, self.profits):
-            try:
-                page.set_compact(on)
-            except Exception as e:
-                print(f'[!] Compact mode: {e}')
-        self.tabs.set_toggle(on)
-        self.root.update_idletasks()
+        root = self.root
+        hide = self._revealed and root.winfo_ismapped()
+        if hide:
+            root.attributes('-alpha', 0.0)
+        try:
+            for page in (self.view, self.edit, self.settings, self.profits):
+                try:
+                    page.set_compact(on)
+                except Exception as e:
+                    print(f'[!] Compact mode: {e}')
+            self.tabs.set_toggle(on)
+            root.update_idletasks()
+            for card in self._cards():
+                card.flush()                      # panels drawn at their final size before the window is shown
+        finally:
+            if hide:
+                root.attributes('-alpha', 1.0)
+
+    def _cards(self):
+        """Every glass panel and sunken box in the window."""
+        found, stack = [], [self.root]
+        while stack:
+            widget = stack.pop()
+            if isinstance(widget, theme.Card):
+                found.append(widget)
+            stack.extend(widget.winfo_children())
+        return found
         self._finish_draw(self.root)
 
     def _finish_draw(self, widget):
@@ -350,6 +417,10 @@ class GUI:
         """Visits every page once while the window is invisible, so the panel images are already built
         and switching tabs later is instant. Ends by making the window visible."""
         try:
+            self._restore_session()              # the saved command book and routine load before anything is seen
+        except Exception as e:
+            print(f'[!] Could not restore the last session: {e}')
+        try:
             for tab in self.navigation.tabs():
                 self.navigation.select(tab)
                 self.root.update()
@@ -359,6 +430,7 @@ class GUI:
         except Exception:
             pass
         finally:
+            self._revealed = True
             try:
                 self.root.attributes('-alpha', 1.0)
             except Exception:
@@ -387,7 +459,8 @@ class GUI:
     def _open_menu(self, button, menu):
         """Pops a menu up just under the glass button that was clicked."""
         try:
-            menu.tk_popup(button.winfo_rootx(), button.winfo_rooty() + button.winfo_height() + 2)
+            menu.origin = (button.winfo_rootx(), button.winfo_rooty() + button.winfo_height() + 2)
+            menu.tk_popup(*menu.origin)
         finally:
             menu.grab_release()
 
