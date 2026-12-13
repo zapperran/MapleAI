@@ -124,10 +124,13 @@ All of these use the Gameboy theme (System > Theme); there are 56 to choose from
 - Don't cover the top-left of the game (the minimap) or the top-right (the buff bar) with other windows.
 
 
-1. Install **Python 3.10** for Windows, then in this folder run `pip install -r requirements.txt`. This includes the
-   offline text reader used for the Profits page (`rapidocr-onnxruntime`).
-2. Run `python setup.py` once. It puts a **MapleAI** shortcut on your desktop that starts MapleAI as administrator.
-   Or run `python main.py` yourself from this folder in an administrator terminal.
+1. **Install:** download the **Install zip** (named like `MapleAI_v1.1.0_Install.zip`) from the
+   [latest release](../../releases/latest), unzip it, and double-click **`Install_MapleAI.bat`**. It installs
+   Python 3.10 if you don't have it, installs everything MapleAI needs (including the offline text reader used for the
+   Profits page) and puts a **MapleAI** shortcut on your desktop that starts it as administrator. You don't need to
+   install anything yourself. If you downloaded this folder from GitHub instead, the same file is in it.
+2. **Start it** from the **MapleAI** shortcut on your desktop. (It needs administrator rights so that key presses
+   reach the game; Windows asks you to confirm.)
 3. In MapleStory, make sure the minimap is showing in the top-left of the game and nothing covers it (this includes
    the MapleAI window). It also helps to hide damage numbers, so nothing covers the rune arrows.
    If the game isn't open yet, a small window says MapleAI is waiting for the minimap. Open the game and log into
@@ -139,6 +142,10 @@ All of these use the Gameboy theme (System > Theme); there are 56 to choose from
    the experience % showing at the bottom of the screen. With the tick box on (the default), **Start** only works while the Inventory window is
    showing, and the run pauses if you close it. Anything that can't be read is shown as "-" in the report.
 6. Place your points (see below). Press **Start** (or Insert), with the game window in front.
+
+**Installing by hand instead** (only if you don't want the installer): install **Python 3.10** for Windows, run
+`pip install -r requirements.txt` in this folder, then `python setup.py` once for the desktop shortcut. Or start
+MapleAI with `python main.py` from an administrator terminal.
 
 ## Placing points
 
