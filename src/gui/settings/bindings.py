@@ -45,7 +45,7 @@ class Controls(LabelFrame):
                       'showing). Profit popup does the same for the run\'s numbers, and Hide window hides or shows this window '
                       '(less for the computer to draw while you play).\n\n'
                       'Hide this window while running hides it when you press Start and brings it back when the run '
-                      'ends; the profit popup shows meanwhile.\n\n'
+                      'ends. The Profit popup key shows the run\'s numbers meanwhile, when you want them.\n\n'
                       'Keep out of screenshots keeps MapleAI\'s windows out of screen captures while a run is going '
                       'and while they sit over the minimap, so they can never be read in place of it. Turn it off '
                       'to take pictures of MapleAI.\n\n'

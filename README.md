@@ -81,7 +81,8 @@ All of these use the Gameboy theme (System > Theme); there are 56 to choose from
   that long it ends by itself, the game is closed and a message tells you why. Each Start begins a new count.
 - **Stays out of the way.** The **activity log popup** (F9) and the **profit popup** (F11) are small windows that
   never take the keyboard from the game. **Hide window** (F10) hides or shows the main window, and **Hide this window
-  while running** (Settings > Controls) hides it on Start and shows only the profit popup until the run ends. When
+  while running** (Settings > Controls) hides it on Start and shows it again when the run ends (press the profit popup key if you want the numbers
+  meanwhile). When
   Safety ends a run it first saves a picture of the whole desktop in `.settings`, so you can see what happened.
 - **Plays sounds.** One sound when it starts, another when it stops, another when a rune appears and one when the
   rune cooldown buff shows up. If you start while that cooldown is already running, a short popup says so and the
@@ -99,8 +100,8 @@ All of these use the Gameboy theme (System > Theme); there are 56 to choose from
 - **Profits:** the live minimap with the same picture as the end-of-run report under it, updating while a run is
   going, with the average of every earlier run. The **Past Runs** button opens the list of saved runs, where you can
   delete selected runs or all of them. The numbers shrink to fit when the window is small or in compact mode. When you press Start it jumps to this tab and brings the window in front of
-  everything (without taking the keyboard from the game); when you press Stop it goes back to the tab you were on
-  and the report appears. The window is left out of screen captures while a run is going, so it can sit over the game (turn this off with
+  everything (without taking the keyboard from the game); when you press Stop the report appears and the page
+  stays where it is. The window is left out of screen captures while a run is going, so it can sit over the game (turn this off with
   *Keep out of screenshots* in Settings > Controls when you want to take pictures of MapleAI).
 - **File:** load a command book or a routine. **System:** **Update** keeps this folder in sync with your GitHub repo,
   and **Theme** opens the theme picker.

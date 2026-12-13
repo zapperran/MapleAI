@@ -60,8 +60,8 @@ class ProfitPopup:
             self.refresh()
             popup.show_without_focus(self.win)
             self.shown = True
-        elif not self.wanted and self.shown:
-            self.win.withdraw()
+        elif not self.wanted and (self.shown or self.win.winfo_ismapped()):
+            self.win.withdraw()                   # also closes a window that is showing while the popup thinks it is off
             self.shown = False
 
     def refresh(self):
@@ -71,6 +71,7 @@ class ProfitPopup:
 
     def _tick(self):
         try:
+            self.sync()
             if self.shown:
                 self.refresh()
         except Exception as e:

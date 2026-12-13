@@ -3,6 +3,38 @@
 import sys
 import time
 import traceback
+
+
+def _already_running():
+    """True when another MapleAI is running. Two copies would both read the screen and both answer every hotkey
+    (double popups, missed runes, a slow game), so a second one is never started."""
+    if sys.platform != 'win32':
+        return False
+    try:
+        import ctypes
+        kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+        kernel.CreateMutexW.restype = ctypes.c_void_p
+        global _MUTEX
+        _MUTEX = kernel.CreateMutexW(None, False, 'Local\\MapleAI_is_running')       # kept for the life of the program
+        return ctypes.get_last_error() == 183                                          # ERROR_ALREADY_EXISTS
+    except Exception:
+        return False
+
+
+if __name__ == '__main__' and _already_running():
+    try:
+        import tkinter as tk
+        from tkinter import messagebox
+        root = tk.Tk()
+        root.withdraw()
+        messagebox.showinfo('MapleAI is already running',
+                            'MapleAI is already open (look for it in the taskbar).\n\n'
+                            'If you cannot see its window, close it from Task Manager first, then start it again.')
+        root.destroy()
+    except Exception:
+        pass
+    sys.exit(0)
+
 from src.gui import console
 console.install()          # keep a copy of everything printed: in the window's activity log and in mapleai.log
 

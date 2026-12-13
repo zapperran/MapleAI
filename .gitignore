@@ -14,3 +14,4 @@ placement_debug.png
 placement_raw.png
 resources/*
 !resources/command_books/
+map_data/

@@ -605,6 +605,7 @@ def _surface_platforms(img, min_width=None, boost=False, weak=False):
 # How many zones a map gets at most, by the size of its minimap (width x height in px): small, medium, large.
 MAX_ZONES = ((9000, 8), (16500, 10), (24000, 12), (float('inf'), 14))
 ZONE_RADIUS = 11.0              # live-minimap px: the radius of the circle a zone covers
+OVERLAP_FRAC = 0.72             # two zones closer than this share of a circle's width are the same place
 MIN_GAIN = 6                    # a zone that would add fewer surface columns than this is not worth placing
 
 
@@ -699,9 +700,17 @@ def _pick_zones(surf, lowest, budget):
             break
         take(owner == i, centre=(surf[i]['x0'] + surf[i]['x1']) / 2)
     away = np.array([i not in band for i in owner])                 # further zones only on platforms, never piled up on the ground
-    while len(chosen) < budget and take(away, apart=2.25 * ZONE_RADIUS):
+    while len(chosen) < budget and take(away, apart=1.9 * ZONE_RADIUS):
         pass
-    return [cands[k] for k in chosen]
+    # two circles that overlap are one place to a viewer and almost one to the character: keep the one that covers
+    # more surface (the ground zones always stay)
+    kept = []
+    for k in sorted(chosen, key=lambda k: (owner[k] not in band, -int(covers[k].sum()))):
+        if owner[k] not in band and any(np.hypot(cx[k] - cx[c], cy[k] - cy[c]) < OVERLAP_FRAC * 2 * ZONE_RADIUS
+                                        for c in kept):
+            continue
+        kept.append(k)
+    return [cands[k] for k in kept]
 
 
 def _ground_only(img, player_y):
@@ -713,23 +722,88 @@ def _ground_only(img, player_y):
     return out, {'anchored': player_y is not None, 'near': False, 'span': None}
 
 
+SPLIT_GAP = 5                   # a gap this wide (px) in a platform's columns means two platforms, not one
+SPLIT_MIN_RUN = 8               # ... and a piece shorter than this is too small to stand on
+
+
+def _split_gaps(surf, band):
+    """A 'platform' whose columns have gaps is really several platforms at nearly the same height (the edges of
+    neighbouring ones were joined). Each piece becomes a platform of its own, so no zone is ever put in a gap
+    between two of them. The ground (BAND) is left alone."""
+    out = []
+    for i, p in enumerate(surf):
+        cols = sorted(p['cols'])
+        if i in band or len(cols) < 2:
+            out.append(p)
+            continue
+        runs, run = [], [cols[0]]
+        for x in cols[1:]:
+            if x - run[-1] > SPLIT_GAP:
+                runs.append(run)
+                run = []
+            run.append(x)
+        runs.append(run)
+        if len(runs) == 1:
+            out.append(p)
+            continue
+        for r in runs:
+            if len(r) >= SPLIT_MIN_RUN:
+                out.append({'x0': r[0], 'x1': r[-1], 'top': p['top'], 'cols': r})
+    return sorted(out, key=lambda q: q['top'])
+
+
+def _is_background_step(img, p):
+    """A short piece high up on the map that is a one-sided step (a cloud's edge, the rim of a big shape), not a
+    platform. A platform is a LINE: its row stands out from the rows above and below it in the same direction
+    (lighter than both, or bluer than both). A step changes once: the surface row lies between the two sides, so
+    there is nothing that stands out from both. Only short, high, clearly stepped pieces are dropped."""
+    h, w = img.shape[:2]
+    if img.ndim != 3:
+        return False
+    y, a, b = int(p['top']), p['x0'], p['x1']
+    if y > h * 0.45 or (b - a + 1) >= w * 0.3 or y < 5 or y > h - 7:
+        return False
+    rows = img[:, a:b + 1].astype(np.float32)
+    line = rows[y - 1:y + 2].mean(axis=(0, 1))                       # the surface itself (three rows)
+    above = rows[y - 4:y - 2].mean(axis=(0, 1))
+    below = rows[y + 3:y + 6].mean(axis=(0, 1))
+    da, db = line - above, line - below
+    stands_out = np.where(np.sign(da) == np.sign(db), np.minimum(np.abs(da), np.abs(db)), 0.0).sum()
+    return stands_out < 3.0 and abs(float(above.mean() - below.mean())) >= 20.0
+
+
 def _live_surface_waypoints(img, player_y):
     """Waypoints on the live minimap's platform surfaces (0-1 positions)."""
     surf = _find_surfaces(img)
     if len(surf) < 3:
         return None
     ah, aw = img.shape[:2]
-    scale_y = (lambda v: min(0.98, max(0.02, v / ah)))
-    scale_x = (lambda v: (v + 0.5) / aw)
     wide = [p for p in surf if p['x1'] - p['x0'] >= 0.4 * aw]
     lowest = max(wide or surf, key=lambda p: p['top'])   # the ground: the lowest long surface on the minimap (a short piece far down is a ledge)
-    if player_y is not None and player_y * ah > lowest['top'] + BOTTOM_BELOW_PX and player_y * ah < ah - 3:
+    band0 = _ground_band(surf, lowest)
+    surf = [p for i, p in enumerate(surf) if i in band0 or not _is_background_step(img, p)]
+    band0 = _ground_band(surf, lowest)
+    surf = _split_gaps(surf, band0)
+    if len(surf) < 3:
+        return None
+    return zones_from_surfaces(surf, aw, ah, player_y, lowest=lowest)
+
+
+def zones_from_surfaces(surf, aw, ah, player_y, lowest=None, exact=False):
+    """Zones (0-1 positions on a minimap aw x ah px) for a list of surfaces. EXACT: the surfaces come from the game's own
+    map data, so nothing has to be guessed about the ground (no 'believable ground' test, no feet-as-ground fix)."""
+    if lowest is None:
+        wide = [p for p in surf if p['x1'] - p['x0'] >= 0.4 * aw]
+        lowest = max(wide or surf, key=lambda p: p['top'])
+    scale_y = (lambda v: min(0.98, max(0.02, v / ah)))
+    scale_x = (lambda v: (v + 0.5) / aw)
+    if not exact and player_y is not None and player_y * ah > lowest['top'] + BOTTOM_BELOW_PX and player_y * ah < ah - 3:
         # The character stands well below the lowest surface found, so the real ground was missed (a dim map, a dot
         # on it). Nothing can be lower than the ground: the character's own feet are the ground line.
         feet = min(ah - 4.0, player_y * ah + SURFACE_STAND)
         lowest = {'x0': 0, 'x1': aw - 1, 'top': feet, 'cols': list(range(aw))}
         surf = surf + [lowest]
-    if lowest['top'] < ah * 0.62 or lowest['x1'] - lowest['x0'] < aw * 0.2:
+    if not exact and (lowest['top'] < ah * 0.62 or lowest['x1'] - lowest['x0'] < aw * 0.2):
         return None                          # no believable ground found
     stand = lowest['top'] - SURFACE_STAND
     # "On the bottom level" is generous: the yellow dot can sit a few pixels above or below the ground line the

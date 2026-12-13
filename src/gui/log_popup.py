@@ -119,9 +119,25 @@ class LogPopup:
         self.sync()
 
     def hide_by_user(self):
-        """The X on the window: the same as switching it off with the key."""
+        """The X on the window: the same as switching it off with the key. It always closes the window, whatever
+        state the popup thinks it is in."""
         self.wanted = False
-        self.sync()
+        self._withdraw()
+
+    def _withdraw(self):
+        self.shown = False
+        try:
+            self.win.withdraw()
+        except tk.TclError:
+            pass
+
+    def destroy(self):
+        """Removes the window completely (used when building it failed half way)."""
+        self.shown = False
+        try:
+            self.win.destroy()
+        except Exception:
+            pass
 
     def _view_showing(self):
         if getattr(self.gui, '_hidden', False):
@@ -142,9 +158,9 @@ class LogPopup:
             self.follow.set(True)
             self._clear_text()
             self.refresh()
-        elif not want and self.shown:
-            self.win.withdraw()
-            self.shown = False
+            self.win.update_idletasks()        # painted at once, never a blank frame waiting for the next tick
+        elif not want and (self.shown or self.win.winfo_ismapped()):
+            self._withdraw()                   # also closes a window that is showing while the popup thinks it is off
 
     # ---- text ------------------------------------------------------------------------------------
     def _follow_changed(self):

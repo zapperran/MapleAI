@@ -22,6 +22,10 @@ stage_fright = False
 # Represents the current shortest path that the bot is taking
 path = []
 
+# The map that is showing, recognised from the game's map data (empty when unknown)
+map_id = ''
+map_name = ''
+
 # User-selected minimap path (File > Load Minimap). When set, auto routine uses this instead of OCR.
 selected_minimap_path = None
 

@@ -289,9 +289,37 @@ RUNE_WALK_DIST = 0.16         # with a rune up, closer than this to it the chara
 FLASH_UP_WAIT = (0.5, 0.9)    # how long to wait for a flash jump upwards to finish
 
 
+PORTAL_NEAR_PX = 8.0          # the Up key is never pressed this close (minimap px, sideways) to a portal's green ring
+_portals = {'key': None, 'pts': {}}     # the rings seen on this map: a ring the character stands on is half hidden
+
+
+def _near_portal():
+    """Is the character at (or next to) a portal? Up would take it, which is never wanted. The portals are the
+    minimap's green rings; the ones seen on this map are remembered, because the character's own dot can hide one."""
+    try:
+        from src.modules.deathwatch import find_portals
+        minimap = config.capture.minimap.get('minimap')
+        h, w = minimap.shape[:2]
+        key = (getattr(config, 'map_id', ''), w, h)
+        if _portals['key'] != key:
+            _portals['key'], _portals['pts'] = key, {}
+        for x, y in find_portals(minimap):
+            _portals['pts'][(round(x), round(y))] = (x, y)
+        px, py = config.player_pos[0] * w, config.player_pos[1] * h
+        return any(abs(x - px) <= PORTAL_NEAR_PX and abs(y - py) <= PORTAL_NEAR_PX * 1.5
+                   for x, y in _portals['pts'].values())
+    except Exception:
+        return False
+
+
 def _flash_jump(up=False):
     """Presses the jump key twice in quick succession (a flash jump). With UP, the Up key is held as well, which
-    jumps high into the air. The left/right key is not touched: whoever is moving the character already holds it."""
+    jumps high into the air. The left/right key is not touched: whoever is moving the character already holds it.
+    Next to a portal Up is left out (a plain flash jump), so no portal is ever taken by accident."""
+    if up and _near_portal():
+        up = False
+        if DEBUG:
+            print('[thunder_breaker] next to a portal: no Up key, plain jump')
     if up:
         key_down('up')
         time.sleep(random.uniform(0.03, 0.06))

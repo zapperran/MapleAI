@@ -36,12 +36,14 @@ MM_MATCH_THRESHOLD = 0.8
 
 # The corners are matched at several sizes too, so a minimap drawn larger or smaller than the one
 # the templates were cut from (UI scale, game resolution) is still found.
-MM_MATCH_SCALES = (1.0, 0.9, 1.1, 0.8, 1.2, 0.7, 1.3, 0.6, 1.5, 1.75, 2.0)
+MM_MATCH_SCALES = (1.0, 0.9, 1.1, 0.8, 1.2, 0.75, 0.7, 1.3, 0.65, 0.6, 1.5, 1.75, 2.0)
 
 # The player dot is matched at several sizes, so changing the minimap zoom / size does not
 # break detection. The dot counts as found when its match score is at least this (0-1).
 PLAYER_MATCH_THRESHOLD = 0.8
 PLAYER_MATCH_SCALES = (0.75, 0.85, 1.0, 1.15, 1.3, 1.5)
+PLAYER_RESCAN_EVERY = 3.0       # seconds between tries of every marker size (in between, the size found is used)
+PERF_EVERY = 60.0               # seconds between the speed lines in the log while running
 
 # How often the capture thread grabs the screen. Grabbing the whole game window many times a second
 # can make the mouse cursor flicker on Windows, so the whole window is only grabbed now and then
@@ -58,7 +60,9 @@ WINDOWED_OFFSET_TOP = 36
 WINDOWED_OFFSET_LEFT = 10
 
 # The top-left and bottom-right corners of the minimap window
-MM_TL_TEMPLATE = cv2.imread('assets/minimap_tl_template.png', 0)
+# Only the "-" button of the window's top-left corner is matched: next to it the "+" button is greyed out when the
+# minimap shows the map's name, so the whole corner looks different in the two displays while the "-" does not.
+MM_TL_TEMPLATE = cv2.imread('assets/minimap_tl_template.png', 0)[:, :30]
 MM_BR_TEMPLATE = cv2.imread('assets/minimap_br_template.png', 0)
 
 MMT_HEIGHT = max(MM_TL_TEMPLATE.shape[0], MM_BR_TEMPLATE.shape[0])
@@ -91,7 +95,7 @@ def _match_corner(frame, template):
 # The minimap window is never bigger than this (px, at scale 1.0), so the bottom-right corner is only
 # searched for that far from the top-left one. Without this limit a rounded corner somewhere else on the
 # screen (a button, another window) could be picked instead, and the "minimap" would be far too big.
-MM_MAX_SIZE = (340, 240)
+MM_MAX_SIZE = (340, 330)          # the window with the map name showing is taller (the name strip)
 
 # What a minimap can look like (in the size the game draws it at scale 1.0). Anything else that happens to have two
 # matching corners - for example the MapleAI window's own rounded panels, if it is dragged over the game - is not one.
@@ -120,6 +124,44 @@ def _nearest_peak(result, slack):
     ys, xs = np.nonzero(peaks)
     i = int(np.argmin(xs + ys))
     return (int(xs[i]), int(ys[i])), float(result[ys[i], xs[i]])
+
+
+# The picture inside the minimap window has a white frame. Where its top and bottom lines are is measured, because
+# the window is taller when it shows the map's name (a strip above the picture) than when it does not.
+FRAME_BRIGHT = 200                # grey level of the frame's lines
+FRAME_FILL = 0.85                 # a frame line is a row at least this much bright across the picture's width
+MM_TITLE_MIN = 12                 # px (at scale 1.0): a strip taller than this above the picture holds the map name
+
+
+def _frame_rows(gray, x0, x1, y0, y1):
+    """Rows y0..y1 whose pixels x0..x1 are (nearly) all bright: the frame's lines."""
+    if y1 <= y0 or x1 <= x0 or y0 < 0 or x0 < 0:
+        return []
+    band = gray[y0:y1, x0:x1]
+    if band.size == 0:
+        return []
+    fill = (band >= FRAME_BRIGHT).mean(axis=1)
+    return [y0 + i for i, v in enumerate(fill) if v >= FRAME_FILL]
+
+
+def _refine_edges(gray, tl, br, s, mm_tl, mm_br):
+    """The inner picture's top and bottom, found from the frame's lines (the corner offsets are only a first guess,
+    right for the display without the name strip). Returns (mm_tl, mm_br); unchanged where no line is found."""
+    x0, x1 = mm_tl[0] + round(10 * s), mm_br[0] - round(10 * s)
+    top = _frame_rows(gray, x0, x1, tl[1] + round(18 * s), min(gray.shape[0], tl[1] + round(MM_MAX_SIZE[1] * s)))
+    if top:
+        first = top[0]
+        thickness = 1
+        while first + thickness in top:
+            thickness += 1
+        new_top = first + thickness + 1
+        if new_top + PT_HEIGHT < mm_br[1]:
+            mm_tl = (mm_tl[0], new_top)
+    bottom = _frame_rows(gray, x0, x1, max(mm_tl[1] + PT_HEIGHT, br[1] - round(16 * s)), min(gray.shape[0], br[1] + 2))
+    if bottom and bottom[0] > mm_tl[1] + PT_HEIGHT:
+        mm_br = (mm_br[0], bottom[0])
+    return mm_tl, mm_br
+
 
 
 def _minimap_find(frame, scales=None):
@@ -164,7 +206,29 @@ def _minimap_find(frame, scales=None):
         max(mm_tl[0] + PT_WIDTH, br[0] - round(MM_BR_OFFSET[0] * s)),
         max(mm_tl[1] + PT_HEIGHT, br[1] - round(MM_BR_OFFSET[1] * s))
     )
+    mm_tl, mm_br = _refine_edges(frame, tl, br, s, mm_tl, mm_br)
     return mm_tl, mm_br, score, (s, tl, br, tl_score, br_score)
+
+
+def _same_map_name(a, b):
+    """Two readings of a map's name that are the same map ("Passage 5" and "Passage 6" are not)."""
+    import difflib
+    import re
+    if re.findall(r'\d+', a) != re.findall(r'\d+', b):
+        return False
+    return difflib.SequenceMatcher(None, a.lower(), b.lower()).ratio() >= 0.85
+
+
+def title_region(info, mm_tl):
+    """(x0, y0, x1, y1) of the strip that holds the map's name (above the picture), or None when the minimap is
+    showing without it. INFO is the corner description _minimap_find returns."""
+    if not info:
+        return None
+    s, tl, br, _, _ = info
+    top = tl[1] + round(MM_TL_OFFSET[1] * s)             # where the picture starts when there is no name strip
+    if mm_tl[1] - top < round(MM_TITLE_MIN * s):
+        return None
+    return tl[0] + round(4 * s), tl[1] + round(20 * s), br[0] - round(4 * s), mm_tl[1] - 3
 
 
 def _minimap_bounds(frame):
@@ -297,6 +361,7 @@ class Capture:
         self.minimap = {}
         self.minimap_ratio = 1
         self.minimap_sample = None
+        self.title_box = None            # where the map name is in the frame (see title_strip)
         self.sct = None
         self.window = {
             'left': 0,
@@ -481,6 +546,7 @@ class Capture:
             self.calibrated = True
             self.stable_since, self._suspect, self._odd_announced = time.time(), False, False
             self._mm_scale = info[0] if info else None
+            self.title_box = title_region(info, mm_tl)       # where the map's name is (None: the minimap has no name strip)
 
             mm_region = {
                 'left': self.window['left'] + mm_tl[0],
@@ -493,6 +559,8 @@ class Capture:
             with mss.mss() as self.sct:
                 next_full = 0.0
                 cd_was = None      # was the rune cooldown showing at the last look? (None: not looked yet)
+                scale_seen, rescan_at = None, 0.0
+                spent, looks, perf_at = 0.0, 0, time.time() + PERF_EVERY
                 while True:
                     if not self.calibrated:
                         break
@@ -519,6 +587,7 @@ class Capture:
                             cd_was = now_cd
                         except Exception:
                             pass
+                        self._watch_title()
                         if baseline and now >= next_check:
                             # Are the minimap's corners still where they were? A map with a different
                             # minimap size moves them: then it is found again from scratch.
@@ -545,11 +614,23 @@ class Capture:
                             continue
 
                     # Determine the player's position
+                    # The marker's size does not change while the minimap stays the same, so after it has been found only
+                    # that size is tried (a sixth of the work); every few seconds, or when it is lost, all sizes again
+                    t0 = time.perf_counter()
+                    known = scale_seen if (scale_seen and now < rescan_at) else None
+                    seen = {}
                     player = utils.multi_match_multiscale(
-                        minimap, PLAYER_TEMPLATE,
-                        threshold=PLAYER_MATCH_THRESHOLD,
-                        scales=PLAYER_MATCH_SCALES
-                    )
+                        minimap, PLAYER_TEMPLATE, threshold=PLAYER_MATCH_THRESHOLD,
+                        scales=(known,) if known else PLAYER_MATCH_SCALES, info=seen)
+                    if not player and known:
+                        player = utils.multi_match_multiscale(
+                            minimap, PLAYER_TEMPLATE, threshold=PLAYER_MATCH_THRESHOLD,
+                            scales=PLAYER_MATCH_SCALES, info=seen)
+                    if not known:
+                        rescan_at = now + PLAYER_RESCAN_EVERY
+                    scale_seen = seen.get('scale') if player else None
+                    spent += time.perf_counter() - t0
+                    looks += 1
                     if player:
                         config.player_pos = utils.convert_to_relative(player[0], minimap)
 
@@ -572,6 +653,13 @@ class Capture:
                         gc.collect()
                         self._gc_counter = 0
 
+                    if running and time.time() >= perf_at:
+                        if looks:
+                            print(f'[perf] looking for the character: {spent / looks * 1000:.1f} ms each, '
+                                  f'{looks / PERF_EVERY:.0f} looks/s')
+                        spent, looks, perf_at = 0.0, 0, time.time() + PERF_EVERY
+                    elif not running:
+                        spent, looks, perf_at = 0.0, 0, time.time() + PERF_EVERY
                     time.sleep(MINIMAP_EVERY if running else MINIMAP_EVERY_IDLE)
 
     def _grab_minimap(self, region):
@@ -582,6 +670,76 @@ class Capture:
         except (mss.exception.ScreenShotError, MemoryError, ValueError):
             time.sleep(0.2)
             return None
+
+    def _watch_title(self):
+        """Reads the map's name from the name strip whenever the strip's picture changes (a new map), in a thread of
+        its own because reading takes about a second, and puts it in config.map_name for the window and the logs."""
+        strip = self.title_strip(self.frame)
+        if strip is None or getattr(self, '_title_busy', False):
+            return
+        last = getattr(self, '_title_last', None)
+        if last is not None and last.shape == strip.shape and float(cv2.absdiff(last, strip).mean()) <= 6.0:
+            return
+        self._title_last, self._title_busy = strip, True
+
+        def read():
+            try:
+                from src.map import mapdb
+                found = mapdb.read_title(strip)
+                if found:
+                    old = getattr(config, 'map_name', '') or ''
+                    if old and not _same_map_name(old, found[1]):
+                        # A new name: read it once more from a fresh picture (so a misread letter cannot wipe the zones
+                        # in the middle of a run), then the zones of the old map are cleared at once
+                        time.sleep(0.4)
+                        again = self.title_strip(self.frame)
+                        second = mapdb.read_title(again) if again is not None else None
+                        if second and _same_map_name(found[1], second[1]):
+                            config.routine.minimap_changed()
+                        else:
+                            return
+                    config.map_name = found[1]
+                    ids = mapdb.ids_for_name(found[1]) if mapdb.available() else []
+                    config.map_id = ids[0] if len(ids) == 1 else getattr(config, 'map_id', '')
+            except Exception:
+                pass
+            finally:
+                self._title_busy = False
+        threading.Thread(target=read, daemon=True).start()
+
+    def title_strip(self, frame=None):
+        """The strip of the minimap window that holds the map's name, cut from FRAME (the latest whole-window picture
+        by default), or None when the minimap is showing without the name. Only for reading the name: the program
+        itself only ever shows the minimap picture."""
+        box = getattr(self, 'title_box', None)
+        frame = self.frame if frame is None else frame
+        if not box or frame is None:
+            return None
+        x0, y0, x1, y1 = box
+        strip = frame[max(0, y0):y1, max(0, x0):x1]
+        if strip.size == 0:
+            return None
+        return cv2.cvtColor(strip, cv2.COLOR_BGRA2BGR) if strip.ndim == 3 and strip.shape[2] == 4 else strip.copy()
+
+    def get_minimap_and_title(self, frame):
+        """(minimap picture, name strip or None) cut from a whole-window FRAME, found from scratch (see
+        get_minimap_from_frame). (None, None) when the minimap is not found."""
+        if frame is None or frame.size == 0:
+            return None, None
+        if frame.ndim == 3 and frame.shape[2] == 4:
+            frame = cv2.cvtColor(frame, cv2.COLOR_BGRA2BGR)
+        h, w = frame.shape[:2]
+        if (MM_TL_TEMPLATE.shape[0] > h or MM_TL_TEMPLATE.shape[1] > w or
+                MM_BR_TEMPLATE.shape[0] > h or MM_BR_TEMPLATE.shape[1] > w):
+            return None, None
+        mm_tl, mm_br, score, info = _minimap_find(frame)
+        if score < MM_MATCH_THRESHOLD or mm_br[0] <= mm_tl[0] or mm_br[1] <= mm_tl[1]:
+            return None, None
+        if mm_tl[0] < 0 or mm_tl[1] < 0 or mm_br[0] > w or mm_br[1] > h:
+            return None, None
+        box = title_region(info, mm_tl)
+        strip = frame[max(0, box[1]):box[3], max(0, box[0]):box[2]].copy() if box else None
+        return frame[mm_tl[1]:mm_br[1], mm_tl[0]:mm_br[0]], strip
 
     def get_minimap_from_frame(self, frame):
         """

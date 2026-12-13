@@ -55,6 +55,24 @@ def show_without_focus(win):
     give_back(win, previous)
 
 
+def prewarm(win):
+    """Draws WIN once, fully invisible, and puts it away again: the first real showing is then only a deiconify
+    (no building, no blank frame while the pictures are made)."""
+    try:
+        win.attributes('-alpha', 0.0)
+        no_activate(win)
+        win.deiconify()
+        win.update()
+        win.withdraw()
+    except Exception:
+        pass
+    finally:
+        try:
+            win.attributes('-alpha', 1.0)
+        except Exception:
+            pass
+
+
 def keep_out_of_captures(gui, win):
     """Lets the window's capture guard know about WIN (see GUI._guard_reports)."""
     try:

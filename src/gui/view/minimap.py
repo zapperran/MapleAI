@@ -22,6 +22,7 @@ class Minimap(LabelFrame):
                                 borderwidth=0, highlightthickness=0)
         self.canvas.pack(expand=True)
         self._map_size = None
+        self._shown_name = ''                            # the map name now in the panel's title
         self._map_alpha = self._map_rgba = self._map_full = None
         self._map_shown = None                           # smoothed player position (see _smooth)
         self.container = None
@@ -56,6 +57,11 @@ class Minimap(LabelFrame):
 
     def display_minimap(self, data=None):
         """Updates the page with the current minimap (or with DATA, same layout, if given)."""
+
+        name = getattr(config, 'map_name', '') or ''
+        if name != self._shown_name:                     # the map's name (read from the game) goes in the panel's title
+            self._shown_name = name
+            self.set_title(f'Minimap  -  {name}' if name else 'Minimap')
 
         minimap = data or config.capture.minimap
         if not minimap:

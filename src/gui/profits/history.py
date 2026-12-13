@@ -81,12 +81,13 @@ class _History:
     def reload(self):
         self.runs = profits.load_runs()
         self.list.delete(0, tk.END)
-        heads = ['When'.ljust(18), 'Time'.ljust(9)] + [f'{LABELS[f]} / Hr'.rjust(16) for f in FIELDS]
+        heads = ['When'.ljust(18), 'Time'.ljust(9)] + [f'{LABELS[f]} / Hr'.rjust(16) for f in FIELDS] + ['Map']
         self.head.configure(text='   '.join(heads) if self.runs else '')
         for run in reversed(self.runs):                    # newest first
             cells = [str(run.get('when', '')).ljust(18), profits.fmt_duration(run.get('seconds', 0)).ljust(9)]
             for field in FIELDS:
                 cells.append(profits.fmt_rate(field, (run.get('hour') or {}).get(field)).rjust(16))
+            cells.append(run.get('map') or '-')
             self.list.insert(tk.END, '   '.join(cells))
         self._confirm = None
         self._buttons()

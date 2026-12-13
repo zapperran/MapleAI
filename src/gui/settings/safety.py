@@ -9,7 +9,7 @@ from src.modules.safety import SafetySettings, REACTIONS, EVENT_REACTIONS
 from src.common import config
 
 ROWS = (('Strangers', 'Strangers (red)'), ('Party', 'Party (orange)'), ('Guild', 'Guild (blue)'))
-EVENT_ROWS = (('Death', 'Death (revive window)'), ('Moved', 'Moved (new NPC on map)'))
+EVENT_ROWS = (('Death', 'Death (revive window)'), ('Moved', 'Moved (map changed)'))
 
 
 class SafetyCard(LabelFrame):
@@ -24,8 +24,9 @@ class SafetyCard(LabelFrame):
                       'suggests restarting and changing channel. Type the game\'s program or window name in '
                       'Game name.\n\nYellow is you and green is an NPC, so neither counts as a player.\n\n'
                       'Death: the revive window is showing, so your character died.\n'
-                      'Moved: an NPC marker showed up on the minimap that was not there when MapleAI started, '
-                      'which usually means your character was moved to another map. Both can be Ignore, Only warn '
+                      'Moved: the map changed while MapleAI was running (the map name above the minimap is '
+                      'different, a light-blue quest NPC is on the minimap, or a new NPC marker showed up), which usually means a portal was taken or your '
+                      'character was moved. Both can be Ignore, Only warn '
                       'me, Stop MapleAI or Close the game.\n\n'
                       'Maximum run time: tick it and set the minutes, and a run that lasts that long ends by '
                       'itself, the game is closed and you get a message. Each Start begins a new count.')

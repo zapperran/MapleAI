@@ -35,7 +35,6 @@ class GUI:
         self._notices = []                     # (title, text) pairs waiting to be shown
         self._toasts = []                      # (title, text, seconds) small popups that close by themselves
         self._calls = []                       # (function, args) other threads want run on this thread
-        self._tab_before_run = None            # the page that was showing when the run started
         self._sync_job = None
         self._revealed = False                 # False while the pages are built: the window stays invisible until then
         self._full_size = (width, height)      # the size to come back to when the Compact button is pressed again
@@ -98,10 +97,23 @@ class GUI:
 
     def toggle_log_popup(self):
         """The 'Activity log popup' key (on the window's own thread): the log as its own small window, on or off."""
+        popup = self._log_popup()
+        if popup is not None:
+            popup.toggle()
+
+    def _log_popup(self):
         if getattr(self, 'log_popup', None) is None:
             from src.gui.log_popup import LogPopup
-            self.log_popup = LogPopup(self)
-        self.log_popup.toggle()
+            try:
+                self.log_popup = LogPopup(self)
+            except Exception as e:
+                # a half-built window must never be left on the screen
+                print(f'[!] Could not open the activity log popup: {e}')
+                for child in self.root.winfo_children():
+                    if child.winfo_class() == 'Toplevel' and child.title() == 'MapleAI Activity Log':
+                        child.destroy()
+                return None
+        return self.log_popup
 
     def toggle_profit_popup(self):
         """The 'Profit popup' key (on the window's own thread): the run's numbers as a small window, on or off."""
@@ -146,7 +158,15 @@ class GUI:
 
     def _make_toast(self, title, text, seconds):
         import tkinter as tk
+        shown = self.__dict__.setdefault('_toast_wins', {})
+        old = shown.pop(title, None)                     # one popup per message: a new one replaces the old one
+        if old is not None:
+            try:
+                old.destroy()
+            except Exception:
+                pass
         win = tk.Toplevel(self.root)
+        shown[title] = win
         win.overrideredirect(True)                       # no title bar and no focus: the game keeps the keyboard
         win.attributes('-topmost', True)
         win.configure(bg=theme.BORDER)
@@ -173,6 +193,8 @@ class GUI:
             win.after(50, tick)
 
         def close(_e=None):
+            if shown.get(title) is win:
+                del shown[title]
             try:
                 win.destroy()
             except Exception:
@@ -189,13 +211,12 @@ class GUI:
         keyboard from the game."""
         root = self.root
         if prefs.get('hide_on_run', False):
-            # "Hide this window while running": only the profits popup shows (no drawing, nothing to cover the game)
+            # "Hide this window while running": nothing is drawn and nothing covers the game (the profit popup
+            # key shows the numbers when you want them)
             self._hidden_by_run = True
-            self._profit_popup().set_wanted(True, auto=True)
             self._hide_window()
             return
         try:
-            self._tab_before_run = self.navigation.select()
             self.navigation.select(self.profits)
             if root.state() == 'iconic':
                 root.deiconify()
@@ -204,28 +225,33 @@ class GUI:
         except Exception as e:
             print(f'[!] Could not bring the window forward: {e}')
 
-    def session_ended(self, data):
-        """Stop was pressed: go back to the page that was showing, stop staying on top and show the report."""
-        root = self.root
+    def session_stopped(self):
+        """Stop was pressed (posted at once, before the final numbers are read): the window comes back if the run hid
+        it, and stops staying on top. The page that is showing is left alone. Safe to run twice."""
         if self._hidden_by_run:
             self._hidden_by_run = False
             self._show_window()
-            if self._profit_popup().auto:
-                self._profit_popup().set_wanted(False)
         try:
-            if self._tab_before_run:
-                self.navigation.select(self._tab_before_run)
-            root.attributes('-topmost', False)
+            self.root.attributes('-topmost', False)
         except Exception as e:
-            print(f'[!] Could not go back to the earlier page: {e}')
-        self._tab_before_run = None
+            print(f'[!] Could not stop staying on top: {e}')
+
+    def session_ended(self, data):
+        """The run's numbers are final: show the report (a run too short to report has none)."""
+        self.session_stopped()
         if data is not None:
             self.show_report(data)
 
     def show_report(self, data):
         """The finished run as its own window (frozen, unlike the Profits page). Close it whenever you like."""
         from src.gui.profits.table import ProfitTable
+        try:
+            if getattr(self, '_report_win', None) is not None:        # one report at a time
+                self._report_win.destroy()
+        except Exception:
+            pass
         win = tk.Toplevel(self.root)
+        self._report_win = win
         win.title('MapleAI Run Report')
         win.configure(bg=theme.BG)
         try:
@@ -429,6 +455,16 @@ class GUI:
             self.navigation.select(self.navigation.tabs()[0])
             self.root.update()
         except Exception:
+            pass
+        from src.gui import popup
+        for make in (self._profit_popup, self._log_popup):       # the two small windows are built now, not at Start
+            try:
+                made = make()
+                if made is not None:
+                    popup.prewarm(made.win)
+            except Exception as e:
+                print(f'[!] Could not prepare a popup: {e}')
+        try:
             pass
         finally:
             self._revealed = True

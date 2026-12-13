@@ -647,7 +647,8 @@ class CrystalButton(tk.Canvas):
         self._hover = False
         self._down = False
         self._auto = not width                # its width follows the text (and the theme's font)
-        w = width or (self._font.measure(text) + 34)
+        self._min_w = width or 0              # a given width is a minimum: wide lettering (pixel fonts) widens the button
+        w = self._fit(width)
         kwargs.setdefault('takefocus', False)
         super().__init__(parent, width=w, height=height + 3, bg=bg_of(parent), bd=0,
                          highlightthickness=0, cursor='hand2', **kwargs)
@@ -659,6 +660,15 @@ class CrystalButton(tk.Canvas):
         if tip:
             attach_tip(self, tip)
         self._draw()
+
+    def _fit(self, width=None):
+        """The button's width: the width asked for, or wider when the text (in this theme's font) needs it."""
+        if self._icon:
+            return width or 40
+        need = self._font.measure(self._text) + (34 if not self._min_w else 20)
+        if self._symbol:
+            need += 24
+        return max(width or 0, need)
 
     def _colors(self):
         top, bottom, rim, fg, smoked = self.KINDS.get(self._kind, self.KINDS['primary'])
@@ -736,6 +746,11 @@ class CrystalButton(tk.Canvas):
         if cnf:
             super().configure(**cnf)
         if redraw:
+            if not self._icon:
+                fitted = self._fit(self._min_w)
+                if fitted != self._bw:
+                    self._bw = fitted
+                    tk.Canvas.configure(self, width=fitted)
             self._draw()
 
     config = configure
@@ -746,8 +761,8 @@ class CrystalButton(tk.Canvas):
 
     def retheme(self):
         tk.Canvas.configure(self, bg=bg_of(self.master))
-        if self._auto and not self._icon:
-            self._bw = self._font.measure(self._text) + 34
+        if not self._icon:
+            self._bw = self._fit(self._min_w)
             tk.Canvas.configure(self, width=self._bw)
         self._draw()
 

@@ -24,6 +24,7 @@ class File(MenuBarItem):
         )
         self.add_separator()
         self.add_command(label='Load Command Book', command=utils.async_callback(self, File._load_commands))
+        self.add_command(label='Reset Zones (use map data)', command=utils.async_callback(self, File._reset_zones))
         self.add_command(
             label='Load Routine',
             command=utils.async_callback(self, File._load_routine),
@@ -45,6 +46,29 @@ class File(MenuBarItem):
                             icon='warning'):
                 return
         config.routine.clear()
+
+    @staticmethod
+    @utils.run_if_disabled('\n[!] Cannot reset the zones while MapleAI is enabled')
+    def _reset_zones():
+        """Forgets the points saved for the map on screen, so the next Start places fresh zones on the map's real
+        platforms (from the map data) instead of loading the old ones."""
+        from src.common import mapcache
+        key = mapcache.live_key()
+        if key and mapcache.exists(key):
+            if not askyesno(title='Reset Zones',
+                            message='Delete the points saved for this map? The next Start places new zones on the '
+                                    "map's real platforms (from the map data).",
+                            icon='warning'):
+                return
+            try:
+                os.remove(mapcache.path(key))
+            except OSError as e:
+                print(f'\n[!] Could not delete the saved points: {e}')
+                return
+            print('\n[~] The saved points for this map were deleted.')
+        else:
+            print('\n[~] No saved points for this map, so nothing to delete.')
+        config.routine.minimap_changed()          # clears the points now; the next Start places them again
 
     @staticmethod
     @utils.run_if_disabled('\n[!] Cannot save routines while MapleAI is enabled')

@@ -87,6 +87,7 @@ class Routine:
         self.auto_mode = False  # True when loaded auto.csv: resolve waypoints at run from minimap match
         self.auto_source = None  # minimap file the automatic routine was built from
         self.cache_key = None    # which map's saved points this routine belongs to
+        self._hit = None         # the map recognised from the map data (see _identify_map)
         self.bottom_y = None     # the height of the map's bottom level (0-1), remembered from when the points were placed
         config.bottom_y = None   # the same, for the other parts of the program
         self._autosave_off = 0   # > 0 while loading, so loading never overwrites the saved points
@@ -179,6 +180,8 @@ class Routine:
             self.index, self.dirty = 0, False
             self.auto_mode, self.auto_source = True, None
             self.cache_key = None
+            self._hit = None
+            config.map_id = config.map_name = ''
             self._forget_bottom()                        # a new map has its own bottom level
             self._auto_waits = 0
             settings.skill_rotation_mode = False
@@ -218,7 +221,9 @@ class Routine:
                     settings.skill_rotation_mode = True
                     settings.skill_rotation_duration = float(getattr(settings, 'skill_rotation_duration', 5.0) or 5.0)
                     self.auto_mode, self.auto_source = False, None
-                    print(f'\n[~] Loaded {len(self.sequence)} saved points for this map.')
+                    print(f'\n[~] Loaded {len(self.sequence)} saved points for this map.'
+                          + (" They are used instead of the map data's zones: File > Reset Zones places new ones."
+                             if self._hit else ''))
                     loaded = bool(self.sequence)
         except Exception as e:
             print(f'[!] Could not load the saved points for this map: {e}')
@@ -353,6 +358,57 @@ class Routine:
                 print(line_error + f"Found invalid arguments for '{c.__name__}':")
                 print(f"{' ' * 4} -  {e}")
 
+    def _identify_map(self, minimap=None):
+        """Which map is showing, from the game's own map data (the map_data folder): {'id', 'name', ...} or None.
+        Remembered until the map changes; sets config.map_id / config.map_name for the logs."""
+        if self._hit is not None:
+            return self._hit
+        try:
+            from src.map import mapdb
+            if not mapdb.available():
+                return None
+            cap = config.capture
+            frame = cap.frame if cap else None
+            strip = None
+            if minimap is None and frame is not None:
+                minimap, strip = cap.get_minimap_and_title(frame)      # the minimap picture, and the name above it
+            elif cap is not None:
+                strip = cap.title_strip(frame)
+            title = mapdb.read_title(strip) if strip is not None else None
+            hit = mapdb.identify(minimap, title) if minimap is not None else None
+            if hit:
+                self._hit = hit
+                config.map_id, config.map_name = hit['id'], hit['name']
+                print(f"[~] Map: {hit['name']} ({hit['id']})")
+            return hit
+        except Exception as e:
+            print(f'[!] Could not recognise the map from the map data ({e})')
+            return None
+
+    def _zones_from_map_data(self, minimap, place_y):
+        """(waypoints, info, map name) on the map's real platforms, or None when the map data is not there, the map is
+        not recognised or its data cannot be used. The older picture-based methods then take over."""
+        try:
+            from src.map import mapdb
+            if minimap is None:
+                return None
+            if not mapdb.available():
+                print('[!] Auto routine: the map data is not installed (no zip files found in ' + mapdb.PACKS +
+                      '); placing the zones from the picture. Unzip MapleAI_update119.zip into the MapleAI folder.')
+                return None
+            hit = self._identify_map(minimap)
+            if not hit:
+                print('[~] Auto routine: this minimap is not in the map data; placing the zones from the picture.')
+                return None
+            found = mapdb.waypoints(hit, place_y)
+            if not found:
+                return None
+            print(f"[~] Auto routine: zones placed on the real platforms of {hit['name']}.")
+            return found[0], found[1], hit['name']
+        except Exception as e:
+            print(f'[!] Auto routine: the map data could not be used ({e}); placing the zones from the picture.')
+            return None
+
     def resolve_auto_routine(self, skill_rotation_duration=5.0, move_tolerance=0.075):
         """
         Resolve auto routine: use the points saved for this map if there are any. Otherwise match current game minimap to a PNG in assets/minimaps (OCR), then build waypoints.
@@ -368,6 +424,7 @@ class Routine:
         failed_dir = os.path.join(root, 'failed_detections')
         map_path = None
         waypoints = None
+        data_name = None
 
         # The waypoints are placed in the live minimap's own coordinates, and the lowest platform's
         # height is taken from where the player is standing right now, so the character has to be
@@ -389,6 +446,7 @@ class Routine:
             return False
         self._auto_waits = 0
 
+        self._identify_map()                     # the map's name goes to the logs, whichever points are used
         if self.load_saved_for_map():            # points you placed on this map before are used as they are
             return True
 
@@ -405,8 +463,14 @@ class Routine:
                     _save_failed_frame(frame, failed_dir, "minimap_extract")
                 return False
             minimaps_dir = os.path.join(root, 'assets', 'minimaps')
-            map_path = find_matching_map(frame, minimaps_dir, threshold=0.7)
-            if map_path:
+            found = self._zones_from_map_data(minimap, place_y)        # the game's own platforms, when map_data is there
+            if found:
+                waypoints, info, data_name = found
+            else:
+                map_path = find_matching_map(frame, minimaps_dir, threshold=0.7)
+            if found:
+                pass
+            elif map_path:
                 waypoints, info = live_waypoints_from_map_path(map_path, live_w, live_h, place_y)
             else:
                 print('\n[~] Auto routine: no minimap found in assets/minimaps; using current game minimap for waypoints.')
@@ -451,7 +515,7 @@ class Routine:
         self.labels = {}
         self.index = 0
         self.auto_mode = False
-        self.auto_source = map_path
+        self.auto_source = map_path or (('map data: ' + data_name) if data_name else None)
         layout_name = (mapcache.key(map_path) if map_path else (mapcache.live_key() or 'default')) + '.csv'
         if config.layout is None or getattr(config.layout, 'name', None) != os.path.splitext(layout_name)[0]:
             config.layout = Layout.load(layout_name)     # Move needs a layout; kept per map
@@ -460,7 +524,7 @@ class Routine:
         settings.move_tolerance = move_tolerance
         config.gui.set_routine(self.display)
         utils.print_separator()
-        source = os.path.basename(map_path) if map_path else "current minimap"
+        source = os.path.basename(map_path) if map_path else (f"{data_name} (map data)" if data_name else "current minimap")
         print(f"[~] Auto routine resolved: {source}, {len(sequence)} waypoints, skill rotation {skill_rotation_duration}s.")
         return True
 

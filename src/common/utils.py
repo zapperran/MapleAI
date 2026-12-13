@@ -94,6 +94,7 @@ def multi_match_multiscale(
     template,
     threshold=0.95,
     scales=(0.7, 0.85, 1.0, 1.15, 1.3),
+    info=None,
 ):
     """
     Same as multi_match but tries the template at several scales so the same
@@ -104,6 +105,7 @@ def multi_match_multiscale(
     :param template:  Grayscale template (e.g. from cv2.imread(..., 0)).
     :param threshold: Minimum correlation to count as a match.
     :param scales:    Tuple of scale factors to try (1.0 = original size).
+    :param info:      Optional dict; the scale that matched best is put in info['scale'].
     :return:          List of (x, y) center positions, same format as multi_match.
     """
     if frame.ndim == 3:
@@ -129,9 +131,12 @@ def multi_match_multiscale(
             best_max_val = max_val
             best_result = result
             best_w, best_h = w, h
+            best_scale = s
 
     if best_result is None:
         return []
+    if info is not None:
+        info['scale'] = best_scale
     locations = np.where(best_result >= threshold)
     locations = list(zip(*locations[::-1]))
     results = []

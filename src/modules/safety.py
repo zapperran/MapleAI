@@ -7,16 +7,17 @@ Close the game ends the game's program straight away (the quit window would only
 tells you why, and suggests restarting and changing channel.
 
 Two more events have a reaction of their own (the same list without the pause):
-    Death = the revive window is showing, Moved = an NPC marker showed up on the minimap that was not there when
-    MapleAI started (the character was most likely moved to another map).
+    Death = the revive window is showing, Moved = the map changed while MapleAI was running (the map's name on the
+    minimap is different, a light-blue quest NPC is on the minimap, or a new NPC marker showed up).
 """
 
 import os
 import time
 import threading
+import cv2
 from src.common import config, sounds
 from src.common.interfaces import Configurable
-from src.modules.deathwatch import ReviveFinder, count_npcs
+from src.modules.deathwatch import ReviveFinder, count_npcs, count_quest_npcs
 
 REACTIONS = ('Ignore', 'Only warn me', 'Pause until they leave', 'Stop MapleAI', 'Close the game')
 EVENT_REACTIONS = ('Ignore', 'Only warn me', 'Stop MapleAI', 'Close the game')     # for Death and Moved
@@ -26,6 +27,16 @@ WHO = {                     # how a dot is described: one, many, dot color
     'Party': ('a party member', 'party members', 'orange'),
     'Guild': ('a guild member', 'guild members', 'blue'),
 }
+
+
+def _same_name(a, b):
+    """Two readings of a map's name that are the same map (the text is read from a small picture, so a letter may
+    differ)."""
+    import difflib
+    import re
+    if re.findall(r'\d+', a) != re.findall(r'\d+', b):           # "Passage 5" and "Passage 6" are different maps
+        return False
+    return difflib.SequenceMatcher(None, a.lower(), b.lower()).ratio() >= 0.85
 
 
 def describe(setting, count):
@@ -40,6 +51,11 @@ DEATH_EVERY = 0.5           # seconds between looks for the revive window
 DEATH_AFTER = 0.5           # the revive window has to stay for this long
 NPC_SETTLE = 3.0            # after Start, the NPC markers already on the map are counted for this long
 NPC_HOLD = 1.0              # a new NPC marker has to stay for this long
+MAP_EVERY = 1.0             # seconds between looks at the map's name
+MAP_SETTLE = 3.0            # after Start, the name read in this time is the map MapleAI began on
+MAP_PICTURE_EVERY = 3.0     # without the name strip, the minimap picture is matched this often instead
+MAP_CONFIRM = 2             # a different map has to be read this many looks in a row
+STRIP_CHANGE = 6.0          # the name strip is only read again when its picture changed this much (grey levels)
 
 
 class SafetySettings(Configurable):
@@ -294,6 +310,22 @@ class Safety:
                               'teleported.')
             else:
                 ev.pop('npc_since', None)
+        if moved != 'Ignore' and minimap_ok and minimap is not None and not ev.get('quest_fired'):
+            if count_quest_npcs(minimap):                  # a light-blue quest NPC: not on any training map
+                ev.setdefault('quest_since', now)
+                if now - ev['quest_since'] >= NPC_HOLD:
+                    ev['quest_fired'] = True
+                    self._act(moved, 'a light-blue quest NPC is on the minimap',
+                              'A light-blue quest NPC showed up on the minimap. There is none on a training map, so '
+                              'your character is most likely on another map.')
+            else:
+                ev.pop('quest_since', None)
+        if moved != 'Ignore' and minimap_ok and not ev.get('map_fired'):
+            try:
+                self._watch_map(now, ev, moved, capture, minimap)
+            except Exception as e:
+                ev['map_fired'] = True                      # never let a broken map check hold up the other watches
+                print(f'[!] Safety: the map check stopped ({e})')
         if death != 'Ignore' and not ev.get('death_fired') and now - ev.get('death_last', 0) >= DEATH_EVERY:
             ev['death_last'] = now
             if self.revive.found(getattr(capture, 'frame', None)):
@@ -304,6 +336,45 @@ class Safety:
                               'The revive window appeared, which means your character died while MapleAI was running.')
             else:
                 ev.pop('death_since', None)
+
+    def _watch_map(self, now, ev, moved, capture, minimap):
+        """Has the map changed since MapleAI started? The map's name is read from the minimap's name strip (only when
+        the strip's picture changed); without the strip the minimap picture is matched against the map data."""
+        if now - ev.get('map_last', 0) < MAP_EVERY:
+            return
+        ev['map_last'] = now
+        ev.setdefault('map_start', now)
+        name = None
+        strip = capture.title_strip() if capture is not None else None
+        if strip is not None:
+            last = ev.get('strip')
+            if last is None or last.shape != strip.shape or float(cv2.absdiff(last, strip).mean()) > STRIP_CHANGE:
+                from src.map import mapdb
+                ev['strip'] = strip
+                read = mapdb.read_title(strip)
+                ev['name'] = read[1] if read else None
+            name = ev.get('name')
+        elif minimap is not None and now - ev.get('map_pic', 0) >= MAP_PICTURE_EVERY:
+            from src.map import mapdb
+            ev['map_pic'] = now
+            if mapdb.available():
+                hit = mapdb.identify(minimap)
+                name = hit['name'] if hit else None
+        if not name:
+            return
+        if now - ev['map_start'] < MAP_SETTLE or ev.get('map0') is None:
+            ev['map0'] = name
+            return
+        if _same_name(name, ev['map0']):
+            ev['map_diff'] = 0
+            return
+        ev['map_diff'] = ev.get('map_diff', 0) + 1
+        if ev['map_diff'] >= MAP_CONFIRM:
+            ev['map_fired'] = True
+            was = ev['map0']
+            self._act(moved, f'the map changed ({was} to {name})',
+                      f'The map changed from {was} to {name} while MapleAI was running. That usually means your '
+                      'character took a portal or was moved.')
 
     def _watch_players(self, now):
         state = self.__dict__.setdefault('_state', {'seen': None, 'clear': None})

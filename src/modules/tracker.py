@@ -322,14 +322,18 @@ class Tracker(threading.Thread):
         s = self.session
         self._finishing = True
         seconds = s.elapsed(time.time())
-        for _ in range(2):                  # the final numbers: two reads, so a changed number is confirmed
-            self._read()
-        data = build(s, seconds, False, self.runs, 'Finished')
         logged = seconds >= profits.MIN_LOGGED_SECONDS
+        self._post('session_stopped')       # the window comes back and the popup goes at once, before any reading
+        data = None
+        if logged:                          # a run under a minute is never reported, so it is not read again either
+            for _ in range(2):              # the final numbers: two reads, so a changed number is confirmed
+                self._read()
+            data = build(s, seconds, False, self.runs, 'Finished')
         if logged:
             entry = {'when': s.stamp, 'seconds': int(seconds), 'gain': s.gains(),
                      'hour': {f: data['rows'][f]['hour'] for f in FIELDS},
-                     'runes_ok': data['runes_ok'], 'runes_fail': data['runes_fail']}
+                     'runes_ok': data['runes_ok'], 'runes_fail': data['runes_fail'],
+                     'map': getattr(config, 'map_name', '') or ''}
             data['entry'] = entry               # the report's Log / Don't log button works on this
             profits.add_run(entry)
             self.runs = profits.load_runs()

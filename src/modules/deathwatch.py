@@ -63,26 +63,42 @@ class ReviveFinder:
 #################################
 #          NPC markers          #
 #################################
-def count_npcs(minimap):
-    """Number of NPC markers on MINIMAP: small, compact green blobs that have a white rim."""
-    if minimap is None or minimap.size == 0:
-        return 0
-    bgr = minimap[:, :, :3] if minimap.ndim == 3 else None
-    if bgr is None:
-        return 0
-    hsv = cv2.cvtColor(np.ascontiguousarray(bgr), cv2.COLOR_BGR2HSV)
-    green = ((hsv[:, :, 0] >= 36) & (hsv[:, :, 0] <= 60) & (hsv[:, :, 1] >= 150) & (hsv[:, :, 2] >= 110)).astype(np.uint8)
+def _marks(minimap):
+    """(green rings, cyan capsules) on MINIMAP as lists of (x, y) centres in minimap px. The green rings are portals;
+    the cyan capsule (with a white rim) is what a quest NPC gets."""
+    empty = ([], [])
+    if minimap is None or minimap.size == 0 or minimap.ndim != 3:
+        return empty
+    hsv = cv2.cvtColor(np.ascontiguousarray(minimap[:, :, :3]), cv2.COLOR_BGR2HSV)
     white = (hsv[:, :, 1] < 80) & (hsv[:, :, 2] > 100)          # the rim can look grey on a dark map
-    n, labels, stats, _ = cv2.connectedComponentsWithStats(green, connectivity=8)
-    count = 0
-    for i in range(1, n):
-        x, y, w, h, area = stats[i]
-        if not (3 <= w <= 16 and 3 <= h <= 16 and 8 <= area <= 120):
-            continue
-        if area < 0.35 * w * h:
-            continue
-        x0, y0, x1, y1 = max(0, x - 3), max(0, y - 3), min(green.shape[1], x + w + 3), min(green.shape[0], y + h + 3)
-        rim = white[y0:y1, x0:x1] & (labels[y0:y1, x0:x1] != i)
-        if rim.sum() >= 0.15 * (w + h):                   # the white rim round the green
-            count += 1
-    return count
+    green = ((hsv[:, :, 0] >= 36) & (hsv[:, :, 0] <= 60) & (hsv[:, :, 1] >= 150) & (hsv[:, :, 2] >= 110)).astype(np.uint8)
+    cyan = ((hsv[:, :, 0] >= 86) & (hsv[:, :, 0] <= 104) & (hsv[:, :, 1] >= 120) & (hsv[:, :, 2] >= 190)).astype(np.uint8)
+    found = []
+    for mask, max_w, max_h, lo, hi, min_h in ((green, 16, 16, 8, 120, 3), (cyan, 10, 14, 10, 90, 4)):
+        n, labels, stats, centroids = cv2.connectedComponentsWithStats(mask, connectivity=8)
+        out = []
+        for i in range(1, n):
+            x, y, w, h, area = stats[i]
+            if not (3 <= w <= max_w and min_h <= h <= max_h and lo <= area <= hi) or area < 0.35 * w * h:
+                continue
+            x0, y0, x1, y1 = max(0, x - 3), max(0, y - 3), min(mask.shape[1], x + w + 3), min(mask.shape[0], y + h + 3)
+            rim = white[y0:y1, x0:x1] & (labels[y0:y1, x0:x1] != i)
+            if rim.sum() >= 0.15 * (w + h):                   # the white rim round the marker
+                out.append((float(centroids[i][0]), float(centroids[i][1])))
+        found.append(out)
+    return found[0], found[1]
+
+
+def find_portals(minimap):
+    """Centres (x, y in minimap px) of the portals' green rings on MINIMAP."""
+    return _marks(minimap)[0]
+
+
+def count_npcs(minimap):
+    """Number of green NPC/portal markers on MINIMAP (the baseline the 'new marker' check compares with)."""
+    return len(_marks(minimap)[0])
+
+
+def count_quest_npcs(minimap):
+    """Number of light-blue quest NPC capsules on MINIMAP. None belong on a training map."""
+    return len(_marks(minimap)[1])
