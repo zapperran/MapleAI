@@ -5,7 +5,7 @@ import time
 import threading
 import tkinter as tk
 from tkinter import ttk
-from src.common import config, settings, session, prefs
+from src.common import config, settings, session, prefs, winicon
 from src.gui import Menu, View, Edit, Settings, Profits, theme
 
 
@@ -21,7 +21,8 @@ class GUI:
         self.root.attributes('-alpha', 0.0)   # invisible until every page is built, so the window appears once
         self.root.title('MapleAI')
         icon = tk.PhotoImage(file='assets/icon.png')
-        self.root.iconphoto(False, icon)
+        self.root.iconphoto(True, icon)        # True: every other window of the program gets it too
+        winicon.apply(self.root)               # and the taskbar button gets it directly
         self._icon = icon                      # kept so the report window can show it too
         # Never taller or wider than the screen, but never below what the layout needs.
         width = min(GUI.SIZE[0], self.root.winfo_screenwidth() - 20)
@@ -472,6 +473,7 @@ class GUI:
                 self.root.attributes('-alpha', 1.0)
             except Exception:
                 pass
+            winicon.apply(self.root)
 
     def _warm_other_layout(self):
         """Builds the panel pictures of the layout that is NOT showing (still invisible), so the first press of

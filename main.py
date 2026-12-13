@@ -1,5 +1,6 @@
 """The central program that ties all the modules together."""
 
+import os
 import sys
 import time
 import traceback
@@ -35,6 +36,19 @@ if __name__ == '__main__' and _already_running():
         pass
     sys.exit(0)
 
+def _give_icon(root):
+    """The small start-up windows are made before the main window, so they need the program's icon themselves,
+    otherwise the taskbar shows Tk's default feather."""
+    try:
+        import tkinter as tk
+        root._icon = tk.PhotoImage(file=os.path.join(os.path.dirname(os.path.abspath(__file__)), 'assets', 'icon.png'))
+        root.iconphoto(True, root._icon)
+        from src.common import winicon
+        winicon.apply(root)
+    except Exception:
+        pass
+
+
 def _fine_timer():
     """Windows rounds every sleep up to about 15.6 ms unless a program asks for a finer clock (Python 3.10 does not), so
     a 25 ms wait took about 31 ms and the screen was read about 22 times a second instead of about 38. This asks for 1 ms
@@ -50,8 +64,21 @@ def _fine_timer():
         pass
 
 
+def _own_taskbar_identity():
+    """Without this the taskbar files MapleAI under pythonw.exe and shows Python's icon (or an old cached one) instead of
+    its own. Giving the program its own name makes Windows use the window's icon."""
+    if sys.platform != 'win32':
+        return
+    try:
+        import ctypes
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID('MapleAI.Helper')
+    except Exception:
+        pass
+
+
 if __name__ == '__main__':
     _fine_timer()
+    _own_taskbar_identity()
 
 from src.gui import console
 console.install()          # keep a copy of everything printed: in the window's activity log and in mapleai.log
@@ -64,6 +91,7 @@ def _show_fatal(text):
         import tkinter as tk
         from tkinter import messagebox
         root = tk.Tk()
+        _give_icon(root)
         root.withdraw()
         messagebox.showerror('MapleAI could not start',
                              text[-1400:] + '\n\nThe full text is saved in mapleai.log')
@@ -84,6 +112,7 @@ def _wait_for_minimap(capture, grace=1.5):
     import tkinter as tk
     bg, fg, accent = '#050203', '#F2E6E8', '#C8102E'
     root = tk.Tk()
+    _give_icon(root)
     root.title('MapleAI')
     root.configure(bg=bg)
     root.attributes('-topmost', True)
