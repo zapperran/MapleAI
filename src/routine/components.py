@@ -391,6 +391,7 @@ class Move(Command):
 
     def _move(self):
         counter = self.max_steps
+        level_misses = 0                # level changes in a row that did not bring the character any closer in height
         path = config.layout.shortest_path(config.player_pos, self.target)
         for i, point in enumerate(path):
             if rune_interrupt():
@@ -438,7 +439,9 @@ class Move(Command):
                                 key_up(self.prev_direction)
                                 self.prev_direction = ''
                             key_up('up')
+                            y_was = config.player_pos[1]
                             step('up', point)
+                            level_misses = level_misses + 1 if y_was - config.player_pos[1] < 0.03 else 0
                         else:
                             key = 'down'
                             if self.prev_direction:         # never hold Down while travelling (it lays the character
@@ -451,6 +454,8 @@ class Move(Command):
                         _try_skill_during_move()
                         if i < len(path) - 1:
                             time.sleep(0.05)
+                if level_misses >= 2:
+                    counter = 0         # two lifts in a row got nowhere: give this target up (the point is skipped for a while)
                 local_error = utils.distance(config.player_pos, point)
                 global_error = utils.distance(config.player_pos, self.target)
                 toggle = not toggle

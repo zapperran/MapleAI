@@ -430,6 +430,33 @@ def platform_at(hit, x, y):
     return best
 
 
+def lift_stage(hit, player, target, max_rise):
+    """A platform to Rope Lift onto first when TARGET is higher above the character than one lift reaches: a platform
+    the character's own platform lies under (so it can stand beneath it), at most MAX_RISE (0-1) higher, that gets
+    closest to the target (the one that leaves the shortest way over, then the nearest sideways). Returns the point
+    (x, y) in 0-1 to aim at, or None when the map is not known or no such platform exists."""
+    from src.map.waypoints_from_map import SURFACE_STAND
+    lw, lh = hit['size']
+    cur = platform_at(hit, *player)
+    if cur is None:
+        return None
+    best, best_score = None, None
+    for p in _surfaces_of(hit):
+        rise = (cur['top'] - p['top']) / lh
+        if rise < 0.05 or rise > max_rise:
+            continue                                   # not higher, or higher than one lift reaches
+        lo, hi = max(cur['x0'], p['x0']), min(cur['x1'], p['x1'])
+        if hi - lo < 6.0:
+            continue                                   # the character cannot stand under it
+        left = max(0.0, (p['top'] - SURFACE_STAND) / lh - target[1] - max_rise)      # the climb still left after it
+        side = max(0.0, p['x0'] / lw - target[0], target[0] - p['x1'] / lw)
+        score = left * 10 + side
+        if best_score is None or score < best_score:
+            want = min(max(target[0] * lw, lo + 3.0), hi - 3.0)
+            best, best_score = ((want + 0.5) / lw, (p['top'] - SURFACE_STAND) / lh), score
+    return best
+
+
 def drop_x(hit, player, target):
     """Where to stand (0-1) to drop from the platform the player is on onto the one at TARGET: the middle of the stretch
     where one lies straight above the other, so Down + Jump cannot miss an edge. (x, info text); x is None when the two

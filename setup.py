@@ -47,7 +47,7 @@ def create_desktop_shortcut():
         shortcut.Arguments = 'main.py'
         print(" -  No command window (output goes to the Activity log and mapleai.log)")
     shortcut.WorkingDirectory = cwd
-    shortcut.IconLocation = os.path.join(cwd, 'assets', 'icon.ico')
+    shortcut.IconLocation = os.path.join(cwd, 'assets', 'mapleai.ico')
     try:
         shortcut.save()
     except:

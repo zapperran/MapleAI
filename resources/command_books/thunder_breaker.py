@@ -1089,10 +1089,37 @@ def _await_lift_window(target, attempt, timeout=2.5):
     return False
 
 
+_lift_cap = [0.34]          # the highest rise (0-1 of the minimap) one Rope Lift is trusted with; learned from failures
+_lift_said = {'text': None}
+
+
+def _lift_stage(target):
+    """When the target is higher than one Rope Lift reaches, a platform in between to lift onto first (from the map
+    data). None when one lift is enough or the map is not known."""
+    try:
+        if config.player_pos[1] - target[1] <= _lift_cap[0]:
+            return None
+        hit = getattr(config.routine, '_hit', None)
+        if not hit:
+            return None
+        from src.map import mapdb
+        stage = mapdb.lift_stage(hit, config.player_pos, target, _lift_cap[0] - 0.02)
+        text = (f'the target is too high for one Rope Lift, going up via the platform at '
+                f'({stage[0]:.3f}, {stage[1]:.3f})' if stage else 'the target is too high for one Rope Lift and no '
+                'platform in between was found')
+        if text != _lift_said['text']:
+            _lift_said['text'] = text
+            print(f'[thunder_breaker] {text}')
+        return stage
+    except Exception:
+        return None
+
+
 def _go_up(target):
     """Gets up to the platform above. Waits for the last skill to finish, lines up under the platform, Rope Lifts and
     checks that the character really rose; if not, tries a flash jump upwards, then a different spot, then jumps
     off whatever it is hanging on. Returns True once it is higher than it was."""
+    y_start = config.player_pos[1]
     for attempt in range(TRANSITION_TRIES):
         if not config.enabled or _rune_interrupt_for_travel():
             return False
@@ -1120,6 +1147,10 @@ def _go_up(target):
             if attempt >= 2:
                 _jump_off(target[0])                    # most likely hanging on a rope or ladder
     _rope_fails[0] += 1
+    if y_start - target[1] > 0.28 and config.player_pos[1] >= y_start - 0.02:
+        _lift_cap[0] = max(0.25, min(_lift_cap[0], y_start - target[1] - 0.04))
+        print(f'[thunder_breaker] Rope Lift did not reach {y_start - target[1]:.2f} up: from now on a rise over '
+              f'{_lift_cap[0]:.2f} goes via a platform in between')
     return False
 
 
@@ -1259,6 +1290,10 @@ def step(direction, target):
             if DEBUG:
                 print('[thunder_breaker] level step skipped: only a small height difference (a ledge or a jump), walking on')
             return
+        if direction == 'up':
+            stage = _lift_stage(target)
+            if stage is not None:
+                target = stage
         (_go_up if direction == 'up' else _go_down)(target)
         return
     _face(direction)

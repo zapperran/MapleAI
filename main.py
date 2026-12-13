@@ -64,21 +64,8 @@ def _fine_timer():
         pass
 
 
-def _own_taskbar_identity():
-    """Without this the taskbar files MapleAI under pythonw.exe and shows Python's icon (or an old cached one) instead of
-    its own. Giving the program its own name makes Windows use the window's icon."""
-    if sys.platform != 'win32':
-        return
-    try:
-        import ctypes
-        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID('MapleAI.Helper')
-    except Exception:
-        pass
-
-
 if __name__ == '__main__':
     _fine_timer()
-    _own_taskbar_identity()
 
 from src.gui import console
 console.install()          # keep a copy of everything printed: in the window's activity log and in mapleai.log
