@@ -446,6 +446,12 @@ _fonts = {}
 _btn_fonts = {}
 
 
+def _nudge():
+    """(dx, dy) to add to the middle of anything drawn on a button. A look with a hard shadow block draws its body
+    one pixel up and to the left of the picture's middle, so the label moves with it and stays centred on the body."""
+    return (-1, -1) if LOOKS.get(STYLE, {}).get('block') else (0, 0)
+
+
 def _register_fonts():
     """Makes the font files in assets/fonts usable by name inside this program (Windows; nothing is installed)."""
     if os.name != 'nt':
@@ -673,17 +679,18 @@ class CrystalButton(tk.Canvas):
         img = crystal_image(self._bw, self._bh + 3, top, bottom, rim, radius=self._bh / 2,
                             sheen=0.5 if smoked else 1.0, smoked=smoked, shadow=not self._down, glow=glow)
         self.create_image(0, 0, image=img, anchor='nw')
-        y = self._bh / 2 + (1 if self._down else 0)
+        nx, ny = _nudge()
+        y = self._bh / 2 + (1 if self._down else 0) + ny
         if self._icon:
             px = max(10, int(self._bh * 0.8))
             self._icon_ref = speed_icon(self._icon, fg, px)
-            self.create_image(self._bw / 2, y + 1, image=self._icon_ref)
+            self.create_image(self._bw / 2 + nx, y + 1, image=self._icon_ref)
             return
-        x, anchor = self._bw / 2, 'center'
+        x, anchor = self._bw / 2 + nx, 'center'
         if self._symbol:                      # the shape and the text are centred together as one group
             size = max(8, round(self._bh * 0.34))
             gap = 8
-            left = (self._bw - (size + gap + self._font.measure(self._text))) / 2
+            left = (self._bw - (size + gap + self._font.measure(self._text))) / 2 + nx
             for dy, color in ((1, darken(bottom, 0.5)), (0, fg)):
                 if self._symbol == 'play':
                     self.create_polygon(left, y + dy - size * 0.62, left, y + dy + size * 0.62,
@@ -787,8 +794,8 @@ class IconToggle(tk.Canvas):
         self.create_image(0, 0, image=crystal_image(s, s + 3, top, bottom, rim, radius=s / 2,
                                                     sheen=0.5 if smoked else 1.0, smoked=smoked,
                                                     shadow=not self._down), anchor='nw')
-        c = s / 2 + (1 if self._down else 0)
-        cx, cy = s / 2, c
+        nx, ny = _nudge()
+        cx, cy = s / 2 + nx, s / 2 + (1 if self._down else 0) + ny
         out = self._on                           # on: the arrows point outward (grow back)
         for sx, sy in ((-1, -1), (1, -1), (-1, 1), (1, 1)):
             near = (cx + sx * 2.6, cy + sy * 2.6)
@@ -892,11 +899,12 @@ class PillLabel(tk.Canvas):
         self.delete('all')
         self._label = label                                   # keep a reference so Tk does not drop it
         self.create_image(0, 0, image=crystal_image(w, h + 3, top, bottom, rim, radius=h / 2), anchor='nw')
+        nx, ny = _nudge()
         if label:
-            self.create_image(w / 2, h / 2 + 1, image=label)
+            self.create_image(w / 2 + nx, h / 2 + 1 + ny, image=label)
         else:
-            self.create_text(w / 2, h / 2 + 1, text=text, font=font, fill=darken(bottom, 0.5))
-            self.create_text(w / 2, h / 2, text=text, font=font, fill=fg)
+            self.create_text(w / 2 + nx, h / 2 + 1 + ny, text=text, font=font, fill=darken(bottom, 0.5))
+            self.create_text(w / 2 + nx, h / 2 + ny, text=text, font=font, fill=fg)
 
     def retheme(self):
         tk.Canvas.configure(self, bg=bg_of(self.master))
@@ -924,8 +932,9 @@ class StatusChip(tk.Canvas):
         self.delete('all')
         self.create_image(0, 0, image=crystal_image(self._bw, self._bh + 3, top, bottom, rim, sheen=0.7,
                                                     smoked=kind == 'off'), anchor='nw')
-        self.create_oval(14, 11, 22, 19, fill=dot, outline='')
-        self.create_text(30 + (self._bw - 30) / 2 - 6, 15, text=text, font=self._font, fill=fg)
+        nx, ny = _nudge()
+        self.create_oval(14 + nx, 11 + ny, 22 + nx, 19 + ny, fill=dot, outline='')
+        self.create_text(30 + (self._bw - 30) / 2 - 6 + nx, 15 + ny, text=text, font=self._font, fill=fg)
 
 
 class Slot(tk.Canvas):

@@ -1,6 +1,6 @@
 """System > Theme: a small picker window. The categories are on the left; resting the mouse on one lists its themes,
 and resting on a theme shows its colors and button look beside the list. Clicking a theme switches the open window to
-it (and saves the choice). Escape or a click outside closes the picker."""
+it (and saves the choice). Drag it by its top bar to move it; the X, Escape or System > Theme closes it."""
 
 import tkinter as tk
 from tkinter.messagebox import showinfo
@@ -17,6 +17,7 @@ class Appearance:
         self.colorful = tk.BooleanVar(value=bool(prefs.get('colorful_tabs', True)))
         theme.PillTabs.COLORFUL = self.colorful.get()
         self.win = None
+        self._offset = (0, 0)
         self._rows = {}                         # category -> its row label
         self._items = None                      # the frame that lists the themes of the open category
         self._preview = None                    # the frame that holds the colors box
@@ -34,10 +35,6 @@ class Appearance:
         win, self.win = self.win, None
         if win is not None:
             try:
-                win.grab_release()
-            except Exception:
-                pass
-            try:
                 win.destroy()
             except Exception:
                 pass
@@ -50,8 +47,22 @@ class Appearance:
         win.overrideredirect(True)
         win.attributes('-topmost', True)
         win.configure(bg=theme.RIM)
-        body = tk.Frame(win, bg=theme.BG)
-        body.pack(padx=2, pady=2)
+        outer = tk.Frame(win, bg=theme.BG)
+        outer.pack(padx=2, pady=2)
+        bar = tk.Frame(outer, bg=theme.SURFACE, cursor='fleur')          # the top bar: drag it to move the picker
+        bar.pack(fill=tk.X)
+        title = tk.Label(bar, text='Theme', bg=theme.SURFACE, fg=theme.TEXT, font=theme.bold_font(10), anchor='w',
+                         padx=12, pady=5, cursor='fleur')
+        title.pack(side=tk.LEFT)
+        close = tk.Label(bar, text='\u2715', bg=theme.SURFACE, fg=theme.TEXT, font=theme.bold_font(10), padx=12,
+                         pady=5, cursor='hand2')
+        close.pack(side=tk.RIGHT)
+        close.bind('<Button-1>', self.close)
+        for grip in (bar, title):
+            grip.bind('<ButtonPress-1>', self._grab)
+            grip.bind('<B1-Motion>', self._drag)
+        body = tk.Frame(outer, bg=theme.BG)
+        body.pack()
         left = tk.Frame(body, bg=theme.BG)
         left.grid(row=0, column=0, sticky='n', padx=(8, 4), pady=8)
         self._rows = {}
@@ -75,14 +86,14 @@ class Appearance:
         self._show(theme.current_theme)
 
         win.update_idletasks()
-        w, h = win.winfo_reqwidth(), win.winfo_reqheight()
-        origin = getattr(self.system, 'origin', None) or (root.winfo_pointerx(), root.winfo_pointery())
-        x = min(max(0, origin[0]), max(0, win.winfo_screenwidth() - w - 10))
-        y = min(origin[1], max(0, win.winfo_screenheight() - h - 50))
+        w = win.winfo_reqwidth()
+        # on the same screen as the MapleAI window (the other monitors are none of its business), near its top
+        rx, ry, rw = root.winfo_rootx(), root.winfo_rooty(), root.winfo_width()
+        x = rx + max(10, min(60, rw - w - 10))
+        y = ry + 60
         win.geometry(f'+{x}+{y}')
         win.deiconify()
         win.bind('<Escape>', self.close)
-        win.bind('<Button-1>', self._click_outside, add='+')
         try:                                      # never part of a screen capture while running
             gui = config.gui
             gui._reports = [r for r in getattr(gui, '_reports', []) if r.winfo_exists()] + [win]
@@ -90,19 +101,16 @@ class Appearance:
         except Exception:
             pass
         try:
-            win.wait_visibility()
             win.focus_force()
-            win.grab_set()                        # clicks elsewhere in MapleAI come to the picker (and close it)
         except tk.TclError:
             pass
 
-    def _click_outside(self, event):
-        win = self.win
-        if win is None:
-            return
-        x, y = win.winfo_rootx(), win.winfo_rooty()
-        if not (x <= event.x_root < x + win.winfo_width() and y <= event.y_root < y + win.winfo_height()):
-            self.close()
+    def _grab(self, event):
+        self._offset = (event.x_root - self.win.winfo_x(), event.y_root - self.win.winfo_y())
+
+    def _drag(self, event):
+        if self.win is not None:
+            self.win.geometry(f'+{event.x_root - self._offset[0]}+{event.y_root - self._offset[1]}')
 
     # ---- rows ----------------------------------------------------------------------------------
     def _label(self, parent, text, width=20):

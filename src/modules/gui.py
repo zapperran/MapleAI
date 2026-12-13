@@ -31,6 +31,7 @@ class GUI:
         self._hidden = False                   # the window is hidden (by the Hide window key or by a run starting)
         self._hidden_by_run = False
         self._compact_request = False
+        self.capture_guard = bool(prefs.get('hide_from_capture', True))      # keep MapleAI out of screenshots near the minimap
         self._notices = []                     # (title, text) pairs waiting to be shown
         self._toasts = []                      # (title, text, seconds) small popups that close by themselves
         self._calls = []                       # (function, args) other threads want run on this thread
@@ -535,7 +536,9 @@ class GUI:
         rect = getattr(getattr(config, 'capture', None), 'search_rect', None)
         root = self.root
         self._guard_reports(rect)
-        if config.enabled:
+        if not self.capture_guard:
+            overlap = False             # switched off (Settings > Controls): the window can be screenshotted
+        elif config.enabled:
             overlap = True              # during a run this window can sit over the game (it is brought to the front),
                                         # so it is left out of screen captures: the numbers under it can still be read
         elif rect is None:
@@ -554,6 +557,12 @@ class GUI:
         except Exception:
             self._hidden_from_capture = overlap
 
+    def set_capture_guard(self, on):
+        """The 'Keep out of screenshots' box: off lets every MapleAI window be screenshotted, even over the minimap."""
+        self.capture_guard = bool(on)
+        prefs.set('hide_from_capture', self.capture_guard)
+        self._guard_capture()
+
     def _guard_reports(self, rect):
         """The Run Report window opens near the top-left of the game, right where the minimap is read from. Like the
         main window it is left out of screen captures while it overlaps that area (or while a run is going), so it
@@ -565,7 +574,9 @@ class GUI:
                 if not win.winfo_exists():
                     continue
                 alive.append(win)
-                if config.enabled:
+                if not self.capture_guard:
+                    overlap = False
+                elif config.enabled:
                     overlap = True
                 elif rect is None:
                     overlap = False

@@ -59,6 +59,10 @@ class Controls(LabelFrame):
         ttk.Checkbutton(self, text='Hide this window while running (only the profit popup shows)',
                         variable=self.hide_run, command=lambda: prefs.set('hide_on_run', bool(self.hide_run.get()))
                         ).pack(side=tk.BOTTOM, anchor='w', padx=8, pady=(4, 0))
+        self.guard = tk.BooleanVar(value=bool(prefs.get('hide_from_capture', True)))
+        ttk.Checkbutton(self, text='Keep MapleAI out of screenshots while running (turn off to take screenshots)',
+                        variable=self.guard, command=lambda: config.gui.set_capture_guard(self.guard.get())
+                        ).pack(side=tk.BOTTOM, anchor='w', padx=8, pady=(4, 0))
         grid = Frame(self)
         grid.pack(fill='both', expand=True)
         grid.columnconfigure((0, 1), weight=1, uniform='c')
