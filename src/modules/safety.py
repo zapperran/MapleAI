@@ -50,6 +50,7 @@ MINIMAP_TRUST_AFTER = 3.0     # seconds the minimap has to have been found and c
 DEATH_EVERY = 0.5           # seconds between looks for the revive window
 DEATH_AFTER = 0.5           # the revive window has to stay for this long
 NPC_SETTLE = 3.0            # after Start, the NPC markers already on the map are counted for this long
+MINIMAP_MAX_AGE = 1.5       # a look at the minimap older than this (seconds) is not judged: the capture is lagging
 NPC_HOLD = 1.0              # a new NPC marker has to stay for this long
 MAP_EVERY = 1.0             # seconds between looks at the map's name
 MAP_SETTLE = 3.0            # after Start, the name read in this time is the map MapleAI began on
@@ -179,12 +180,12 @@ def snapshot(reason):
     """Saves a picture of the whole desktop (every screen) just before the run is ended, so what happened can be
     looked at afterwards. Returns the file name, or None. Never raises: this must not get in the way of closing."""
     try:
-        import mss
         import mss.tools
+        from src.common.fastgrab import new_mss as _new_mss
         os.makedirs(SNAPSHOT_FOLDER, exist_ok=True)
         slug = ''.join(c if c.isalnum() else '_' for c in reason)[:40].strip('_') or 'ended'
         path = os.path.join(SNAPSHOT_FOLDER, f"ended_{time.strftime('%Y-%m-%d_%H-%M-%S')}_{slug}.png")
-        with mss.mss() as sct:
+        with _new_mss() as sct:
             shot = sct.grab(sct.monitors[0])                # monitor 0 = all screens together
             mss.tools.to_png(shot.rgb, shot.size, level=1, output=path)
         old = sorted(f for f in os.listdir(SNAPSHOT_FOLDER) if f.startswith('ended_'))[:-SNAPSHOTS_KEPT]
@@ -285,6 +286,18 @@ class Safety:
                       because='The run time limit is on.',
                       next_time='Start the game again whenever you are ready.')
 
+    @staticmethod
+    def _portal_marks():
+        """The known map's own portals on the minimap (their rings come and go as the character stands over them)."""
+        try:
+            hit = getattr(config.routine, '_hit', None)
+            if hit:
+                from src.map import mapdb
+                return mapdb.portal_marks(hit)
+        except Exception:
+            pass
+        return []
+
     def _watch_events(self, now, minimap_ok=True):
         """The revive window, and NPC markers that were not on the map when MapleAI started."""
         ev = self.__dict__.setdefault('_events', {})
@@ -294,8 +307,17 @@ class Safety:
         capture = getattr(config, 'capture', None)
         moved, death = self.settings.get('Moved'), self.settings.get('Death')
         minimap = capture.minimap.get('minimap') if capture is not None and capture.minimap else None
+        if minimap is not None and now - capture.minimap.get('time', now) > MINIMAP_MAX_AGE:
+            minimap = None              # the capture is lagging: an old look is not judged, and counting starts over
+            for k in ('npc_start', 'npc_base', 'npc_since', 'npc_shape'):
+                ev.pop(k, None)
+        if minimap is not None and ev.get('npc_shape') not in (None, minimap.shape):
+            for k in ('npc_start', 'npc_base', 'npc_since'):      # a crop of another size: a new count, not a comparison
+                ev.pop(k, None)
+        if minimap is not None:
+            ev['npc_shape'] = minimap.shape
         if moved != 'Ignore' and minimap_ok and minimap is not None and not ev.get('moved_fired'):
-            n = count_npcs(minimap)
+            n = count_npcs(minimap, self._portal_marks())
             if ev.get('npc_start') is None:
                 ev['npc_start'], ev['npc_base'] = now, n
             elif now - ev['npc_start'] < NPC_SETTLE:
@@ -304,6 +326,13 @@ class Safety:
                 ev.setdefault('npc_since', now)
                 if now - ev['npc_since'] >= NPC_HOLD:
                     ev['moved_fired'] = True
+                    try:
+                        from src.modules.deathwatch import find_portals
+                        print(f"[safety] green rings on the minimap now: "
+                              f"{[(round(x), round(y)) for x, y in find_portals(minimap)]}; {ev['npc_base']} counted at "
+                              f"the start; the map's portals: {[(round(x), round(y)) for x, y in self._portal_marks()]}")
+                    except Exception:
+                        pass
                     self._act(moved, 'an NPC marker showed up on the minimap',
                               'An NPC appeared on the minimap that was not there when MapleAI started. That usually '
                               'means your character was moved to another map, for example after dying or being '

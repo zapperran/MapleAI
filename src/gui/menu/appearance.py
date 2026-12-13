@@ -78,6 +78,10 @@ class Appearance:
         self._colorful_row.pack(fill=tk.X, pady=1)
         self._colorful_row.bind('<Button-1>', lambda e: self._toggle_colorful())
         self._paint_colorful()
+        self._fx_row = self._label(left, '', width=18)
+        self._fx_row.pack(fill=tk.X, pady=1)
+        self._fx_row.bind('<Button-1>', lambda e: self._toggle_fx())
+        self._paint_fx()
         self._items = tk.Frame(body, bg=theme.BG)
         self._items.grid(row=0, column=1, sticky='n', padx=4, pady=8)
         self._preview = tk.Frame(body, bg=theme.BG)
@@ -156,6 +160,18 @@ class Appearance:
 
     def _paint_colorful(self):
         self._colorful_row.configure(text=('☑  ' if self.colorful.get() else '☐  ') + 'Colorful top buttons')
+
+    def _toggle_fx(self):
+        on = not theme.fx_enabled()
+        prefs.set('theme_fx', on)
+        self._paint_fx()
+        try:
+            theme.retheme(config.gui.root, theme.current_theme)      # the buttons are drawn again, with or without
+        except Exception as e:
+            print(f'[!] Could not change the effects while open: {e}')
+
+    def _paint_fx(self):
+        self._fx_row.configure(text=('☑  ' if theme.fx_enabled() else '☐  ') + 'Theme effects')
 
     def _pick(self, name):
         if name not in theme.THEMES:

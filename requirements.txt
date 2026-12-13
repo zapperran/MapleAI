@@ -8,3 +8,4 @@ pygame
 pywin32
 pytesseract
 rapidocr-onnxruntime
+dxcam; sys_platform == "win32"

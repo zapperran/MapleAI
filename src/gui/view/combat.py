@@ -18,7 +18,7 @@ class Combat(LabelFrame):
         for i, name in enumerate(self.NAMES):
             row.grid_columnconfigure(i, weight=1, uniform='speed')    # three equal columns: always centered
             b = theme.CrystalButton(row, name, command=lambda n=name: self.choose(n), kind='soft',
-                                    width=96, height=32, size=10)
+                                    width=88, height=32, size=10)
             b.grid(row=0, column=i)
             self.buttons[name] = b
         self.caption = tk.Label(self, text='', bg=theme.CARD, fg=theme.MUTED, font=theme.bold_font(8))

@@ -10,28 +10,35 @@ echo   This sets up everything MapleAI needs and puts a shortcut on your desktop
 echo   It can take a few minutes the first time. You can leave this window open.
 echo.
 
-rem ---- 1. Python 3.10 ------------------------------------------------------------------------
+rem ---- 1. Python 3.11 ------------------------------------------------------------------------
 set "PY="
-call :findpython
+call :find311
 if defined PY goto havepython
 
-echo   [1/3] Python 3.10 was not found. Installing it now...
+echo   [1/3] Python 3.11 was not found. Installing it now...
 where winget >nul 2>&1
-if not errorlevel 1 winget install -e --id Python.Python.3.10 --scope user --silent --accept-package-agreements --accept-source-agreements
-call :findpython
+if not errorlevel 1 winget install -e --id Python.Python.3.11 --scope user --silent --accept-package-agreements --accept-source-agreements
+call :find311
 if defined PY goto havepython
+
+call :find310
+if defined PY (
+  echo   Python 3.11 could not be installed, so the older Python 3.10 will be used. MapleAI works with it, only a bit slower.
+  goto havepython
+)
 
 echo.
-echo   Python 3.10 could not be installed by itself.
-echo   The download page will open now. Install Python 3.10, and on the first screen tick
+echo   Python 3.11 could not be installed by itself.
+echo   The download page will open now. Install Python 3.11, and on the first screen tick
 echo   "Add python.exe to PATH". Then run this file again.
-start "" "https://www.python.org/downloads/release/python-31011/"
+start "" "https://www.python.org/downloads/release/python-3119/"
 echo.
 pause
 exit /b 1
 
 :havepython
-echo   [1/3] Python 3.10 found.
+for /f "delims=" %%v in ('%PY% -c "import sys;print(str(sys.version_info[0])+chr(46)+str(sys.version_info[1]))"') do set "PYV=%%v"
+echo   [1/3] Python %PYV% found.
 
 rem ---- 2. Parts MapleAI needs ----------------------------------------------------------------
 echo.
@@ -50,6 +57,7 @@ exit /b 1
 rem ---- 3. Desktop shortcut -------------------------------------------------------------------
 echo.
 echo   [3/3] Creating the desktop shortcut...
+%PY% -m compileall -q main.py src >nul 2>&1
 %PY% setup.py
 if errorlevel 1 echo   The shortcut could not be made. You can still start MapleAI with:  %PY% main.py
 
@@ -66,7 +74,17 @@ if /i not "%START%"=="Y" exit /b 0
 powershell -NoProfile -Command "Start-Process ([IO.Path]::Combine([Environment]::GetFolderPath('Desktop'),'MapleAI.lnk'))"
 exit /b 0
 
-:findpython
+:find311
+py -3.11 -c "import sys" >nul 2>&1
+if not errorlevel 1 set "PY=py -3.11"
+if defined PY goto :eof
+python -c "import sys; sys.exit(0 if sys.version_info[:2]==(3,11) else 1)" >nul 2>&1
+if not errorlevel 1 set "PY=python"
+if defined PY goto :eof
+if exist "%LocalAppData%\Programs\Python\Python311\python.exe" set PY="%LocalAppData%\Programs\Python\Python311\python.exe"
+goto :eof
+
+:find310
 py -3.10 -c "import sys" >nul 2>&1
 if not errorlevel 1 set "PY=py -3.10"
 if defined PY goto :eof

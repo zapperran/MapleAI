@@ -8,7 +8,8 @@ import ctypes
 import mss
 import mss.windows
 import numpy as np
-from src.common import config, utils
+from src.common import config, utils, prefs
+from src.common.fastgrab import FastGrab, new_mss as _new_mss
 from src.modules.runecooldown import RuneCooldown
 from ctypes import wintypes
 user32 = ctypes.windll.user32
@@ -131,6 +132,21 @@ def _nearest_peak(result, slack):
 FRAME_BRIGHT = 200                # grey level of the frame's lines
 FRAME_FILL = 0.85                 # a frame line is a row at least this much bright across the picture's width
 MM_TITLE_MIN = 12                 # px (at scale 1.0): a strip taller than this above the picture holds the map name
+
+
+def _has_frame(frame, tl, br):
+    """True when the box tl..br has the minimap's bright frame lines just above and below its picture. Used when the
+    whole screen is searched (the game window was not found), so a browser page or another window with rounded corners
+    is not taken for the minimap."""
+    gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY) if frame.ndim == 3 else frame
+    x0, x1 = tl[0] + 6, br[0] - 6
+    if x1 <= x0:
+        return False
+
+    def line(y0, y1):
+        y0, y1 = max(0, y0), min(gray.shape[0], y1)
+        return y1 > y0 and float((gray[y0:y1, x0:x1] >= FRAME_BRIGHT).mean(axis=1).max()) >= 0.6
+    return line(tl[1] - 8, tl[1] + 1) and line(br[1] - 1, br[1] + 8)
 
 
 def _frame_rows(gray, x0, x1, y0, y1):
@@ -414,7 +430,7 @@ class Capture:
                            or rect[3] - rect[1] < MMT_HEIGHT)
             if use_monitor:
                 # Game window not found: look for the minimap on each monitor in turn
-                with mss.mss() as monitor_sct:
+                with _new_mss() as monitor_sct:
                     monitors = monitor_sct.monitors[1:] or [monitor_sct.monitors[0]]
                 idx = getattr(self, '_monitor_index', 0) % len(monitors)
                 mon = monitors[idx]
@@ -438,7 +454,7 @@ class Capture:
                 self.window['height'] = max(rect[3] - rect[1], MMT_HEIGHT)
 
             # Calibrate by finding the top-left and bottom-right corners of the minimap
-            with mss.mss() as self.sct:
+            with _new_mss() as self.sct:
                 self.frame = self.screenshot()
             if self.frame is None:
                 continue
@@ -465,6 +481,8 @@ class Capture:
             if known and getattr(self, '_lost_at', None) and time.time() - self._lost_at > 8:
                 known = self._mm_scale = None                 # ... unless it was lost for a long time: look at every size
             mm_tl, mm_br, score, info = _minimap_find(temp_frame, (known,) if known else None)
+            if use_monitor and score >= MM_MATCH_THRESHOLD and not _has_frame(temp_frame, mm_tl, mm_br):
+                score = 0.0                  # rounded corners of some other window, not the minimap's frame
             if score >= MM_MATCH_THRESHOLD and info is not None and not _plausible(
                     (mm_br[0] - mm_tl[0], mm_br[1] - mm_tl[1]), info[0]):
                 if not getattr(self, '_odd_announced', False):
@@ -556,13 +574,21 @@ class Capture:
             }
             baseline = (info[3], info[4]) if info else None
             next_check, check_fails = time.time() + MM_CHECK_EVERY, 0
-            with mss.mss() as self.sct:
+            with _new_mss() as self.sct:
+                self.fast = FastGrab(bool(prefs.get('fast_capture', True)))
+                if self.fast.cam is not None:
+                    window_box = {k: self.window[k] for k in ('left', 'top', 'width', 'height')}
+                    if self.fast.verify(self.sct, (mm_region, window_box)):
+                        print('[capture] Fast screen reads are on (the minimap is read about 20 times quicker)')
+                else:
+                    print(f'[capture] Fast screen reads are off: {self.fast.why}')
                 next_full = 0.0
                 cd_was = None      # was the rune cooldown showing at the last look? (None: not looked yet)
                 scale_seen, rescan_at = None, 0.0
                 spent, looks, perf_at = 0.0, 0, time.time() + PERF_EVERY
                 full_t = small_t = 0.0
                 fulls = smalls = 0
+                next_look = time.perf_counter()
                 while True:
                     if not self.calibrated:
                         break
@@ -634,6 +660,8 @@ class Capture:
                         player = utils.multi_match_multiscale(
                             minimap, PLAYER_TEMPLATE, threshold=PLAYER_MATCH_THRESHOLD,
                             scales=PLAYER_MATCH_SCALES, info=seen)
+                    if not player:
+                        player = utils.find_yellow_marker(minimap, PT_WIDTH)     # e.g. cut off at the minimap's edge
                     if not known:
                         rescan_at = now + PLAYER_RESCAN_EVERY
                     scale_seen = seen.get('scale') if player else None
@@ -645,6 +673,7 @@ class Capture:
                     # Package display information to be polled by GUI
                     self.minimap = {
                         'minimap': minimap,
+                        'time': time.time(),             # when this look was taken: Safety does not read an old one
                         'rune_active': config.bot.rune_active,
                         'rune_pos': config.bot.rune_pos,
                         'path': _live_path(),
@@ -673,10 +702,23 @@ class Capture:
                         spent, looks, perf_at = 0.0, 0, time.time() + PERF_EVERY
                         full_t = small_t = 0.0
                         fulls = smalls = 0
-                    time.sleep(MINIMAP_EVERY if running else MINIMAP_EVERY_IDLE)
+                    # Paced to a fixed rhythm: the wait is what is left of the period after the grab, so the screen is
+                    # read about 40 times a second (a sleep of the full period after every grab gave about 22).
+                    self.fast.check(self.sct, mm_region)         # now and then: still the same picture as the usual way?
+                    next_look += MINIMAP_EVERY if running else MINIMAP_EVERY_IDLE
+                    wait = next_look - time.perf_counter()
+                    if wait > 0:
+                        time.sleep(wait)
+                    else:
+                        next_look = time.perf_counter()          # behind (a whole-window grab): no catching up
 
     def _grab_minimap(self, region):
         """Grabs only the minimap area. Returns a BGRA array like a crop of the full frame, or None."""
+        fast = getattr(self, 'fast', None)
+        if fast is not None and fast.cam is not None:
+            img = fast.grab(region)
+            if img is not None:
+                return np.ascontiguousarray(img)
         try:
             shot = self.sct.grab(region)
             return np.frombuffer(shot.raw, dtype=np.uint8).reshape(shot.height, shot.width, 4).copy()
@@ -782,6 +824,14 @@ class Capture:
         return frame[mm_tl[1]:mm_br[1], mm_tl[0]:mm_br[0]]
 
     def screenshot(self, delay=1):
+        fast = getattr(self, 'fast', None)
+        if fast is not None and fast.cam is not None:
+            img = fast.grab(self.window)
+            if img is not None:
+                if self._frame_buffer is None or self._frame_buffer.shape != img.shape:
+                    self._frame_buffer = np.empty(img.shape, dtype=np.uint8)
+                np.copyto(self._frame_buffer, img)
+                return self._frame_buffer
         try:
             shot = self.sct.grab(self.window)
             h, w = shot.height, shot.width

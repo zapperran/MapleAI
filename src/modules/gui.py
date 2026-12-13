@@ -9,6 +9,17 @@ from src.common import config, settings, session, prefs, winicon
 from src.gui import Menu, View, Edit, Settings, Profits, theme
 
 
+def _laps():
+    """Returns a function that prints how long each step of building the window took (start-up diagnostics)."""
+    last = [time.time()]
+
+    def lap(what):
+        now = time.time()
+        print(f'[start]   {what}: {now - last[0]:.2f} s')
+        last[0] = now
+    return lap
+
+
 class GUI:
     DISPLAY_FRAME_RATE = 15        # the minimap image is updated in place (no leak), so this can be higher
     SIZE = (1400, 880)             # the starting size of every page; the window can be made bigger
@@ -16,6 +27,7 @@ class GUI:
 
     def __init__(self):
         config.gui = self
+        lap = _laps()
 
         self.root = tk.Tk()
         self.root.attributes('-alpha', 0.0)   # invisible until every page is built, so the window appears once
@@ -48,7 +60,9 @@ class GUI:
         self.routine_var = tk.StringVar()
 
         # Build the GUI. The File / Update / Theme menus open from glass buttons (no white Windows menu bar).
+        lap('window and theme')
         self.menu = Menu(self.root)
+        lap('menus')
 
         top = tk.Frame(self.root, bg=theme.BG)
         top.pack(side=tk.TOP, fill=tk.X, padx=14, pady=(8, 0))
@@ -60,9 +74,13 @@ class GUI:
         self.tabs.pack(side=tk.LEFT)
 
         self.view = View(self.navigation)
+        lap('View page')
         self.edit = Edit(self.navigation)
+        lap('Edit page')
         self.profits = Profits(self.navigation)
+        lap('Profits page')
         self.settings = Settings(self.navigation)         # last: the page you open least often
+        lap('Settings page')
 
         self.tabs.build()
         self.root.minsize(*self._compact_min())
@@ -74,6 +92,7 @@ class GUI:
 
         # Build every page now, while the window is still invisible, then show it (once)
         self._prewarm()
+        lap('pages drawn')
         self.root.bind('<Configure>', self._on_configure)      # the layout follows the window size from now on
 
     def _toggle_compact(self):
@@ -444,15 +463,19 @@ class GUI:
     def _prewarm(self):
         """Visits every page once while the window is invisible, so the panel images are already built
         and switching tabs later is instant. Ends by making the window visible."""
+        lap = _laps()
         try:
             self._restore_session()              # the saved command book and routine load before anything is seen
         except Exception as e:
             print(f'[!] Could not restore the last session: {e}')
+        lap('  last session (command book, routine)')
         try:
             for tab in self.navigation.tabs():
                 self.navigation.select(tab)
                 self.root.update()
-            self._warm_other_layout()
+                lap(f'  drawing page {self.navigation.index(tab) + 1}')
+            # (the layout that is not showing is no longer built here: that took about 1.7 s of every start, and the
+            # Compact button builds it itself the first time it is pressed)
             self.navigation.select(self.navigation.tabs()[0])
             self.root.update()
         except Exception:
@@ -463,6 +486,7 @@ class GUI:
                 made = make()
                 if made is not None:
                     popup.prewarm(made.win)
+                lap('  popup')
             except Exception as e:
                 print(f'[!] Could not prepare a popup: {e}')
         try:

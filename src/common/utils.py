@@ -89,6 +89,31 @@ def multi_match_gray(gray, template, threshold=0.95):
     return results
 
 
+def find_yellow_marker(minimap, size=11):
+    """Fallback for the player's marker: the yellow disc on the minimap found by its colour, also when the template
+    does not match because the disc is cut off by the edge of the minimap (a character in the very corner of a map).
+    Returns [(x, y)] in minimap pixels, the centre of the whole disc, or [] when there is none."""
+    if minimap is None or minimap.ndim != 3 or minimap.size == 0:
+        return []
+    hsv = cv2.cvtColor(np.ascontiguousarray(minimap[:, :, :3]), cv2.COLOR_BGR2HSV)
+    mask = ((hsv[:, :, 0] >= 22) & (hsv[:, :, 0] <= 35) & (hsv[:, :, 1] >= 190) & (hsv[:, :, 2] >= 200)).astype(np.uint8)
+    n, _, stats, cents = cv2.connectedComponentsWithStats(mask, connectivity=8)
+    height, width = mask.shape
+    best = None
+    for i in range(1, n):
+        x, y, w, h, area = stats[i]
+        if not (3 <= h <= size + 3 and w <= size + 3 and area >= 8) or area < 0.55 * w * h:
+            continue
+        cx, cy = float(cents[i][0]), float(cents[i][1])
+        if x <= 0:                          # cut off on the left: the disc is as wide as it is high
+            cx = x + h / 2.0
+        elif x + w >= width:                # cut off on the right
+            cx = x + w - h / 2.0
+        if best is None or area > best[0]:
+            best = (area, cx, cy)
+    return [(float(best[1]), float(best[2]))] if best else []
+
+
 def multi_match_multiscale(
     frame,
     template,

@@ -109,7 +109,7 @@ class Minimap(LabelFrame):
             config.layout.draw(img)
 
         # Draw the player's position on top of everything
-        cv2.circle(img, utils.convert_to_absolute(shown, img), 4, (0, 0, 255), -1, cv2.LINE_AA)
+        cv2.circle(img, utils.convert_to_absolute(shown, img), 4, (20, 20, 20), -1, cv2.LINE_AA)     # a dark centre on the yellow marker
 
         # Reuse one PhotoImage and update it with paste(): creating a new one every frame leaks in Tk.
         try:

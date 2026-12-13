@@ -94,9 +94,11 @@ def find_portals(minimap):
     return _marks(minimap)[0]
 
 
-def count_npcs(minimap):
-    """Number of green NPC/portal markers on MINIMAP (the baseline the 'new marker' check compares with)."""
-    return len(_marks(minimap)[0])
+def count_npcs(minimap, ignore=()):
+    """Number of green NPC markers on MINIMAP (the baseline the 'new marker' check compares with). The rings at the
+    places in IGNORE (x, y in minimap px: the map's own portals, when the map is known) are not counted."""
+    return sum(1 for x, y in _marks(minimap)[0]
+               if not any(abs(x - px) <= 9 and abs(y - py) <= 16 for px, py in ignore))
 
 
 def count_quest_npcs(minimap):

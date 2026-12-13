@@ -28,7 +28,7 @@ def open_history(parent):
     _History(win)
     root = parent.winfo_toplevel()
     win.update_idletasks()
-    w, h = max(win.winfo_reqwidth(), 900), 560
+    w, h = min(max(win.winfo_reqwidth(), 1300), win.winfo_screenwidth() - 40), 560
     x = root.winfo_rootx() + max(0, (root.winfo_width() - w) // 2)
     y = root.winfo_rooty() + 70
     win.geometry(f'{w}x{h}+{x}+{y}')
@@ -58,22 +58,36 @@ class _History:
         self.map_box = ttk.Combobox(pick, textvariable=self.map_var, state='readonly', width=34, values=[ALL_MAPS])
         self.map_box.pack(side=tk.LEFT, padx=(8, 0))
         self.map_box.bind('<<ComboboxSelected>>', lambda e: self.reload())
-        self.average = tk.Label(pick, anchor='e', bg=theme.BG, fg=theme.MUTED, font=theme.bold_font(10))
+        self.average = tk.Label(pick, anchor='e', justify=tk.RIGHT, bg=theme.BG, fg=theme.MUTED, font=theme.bold_font(10))
         self.average.pack(side=tk.RIGHT)
-        self.head = tk.Label(top, anchor='w', bg=theme.BG, fg=theme.MUTED, font=theme.bold_font(10))
-        self.head.pack(fill=tk.X)
         body = tk.Frame(top, bg=theme.BG)
         body.pack(fill=tk.BOTH, expand=True, pady=(4, 0))
-        self.list = tk.Listbox(body, selectmode=tk.EXTENDED, activestyle='none', borderwidth=0, highlightthickness=1,
-                               highlightbackground=theme.RUBY_DARK, highlightcolor=theme.RUBY,
-                               bg=theme.INSET, fg=theme.TEXT, selectbackground=theme.RUBY,
-                               selectforeground='#FFFFFF', font=theme.bold_font(11))
+        style = ttk.Style(win)
+        style.layout('Runs.Treeview', [('Treeview.treearea', {'sticky': 'nswe'})])        # no border, no tree indent
+        style.configure('Runs.Treeview', background=theme.INSET, fieldbackground=theme.INSET, foreground=theme.TEXT,
+                        borderwidth=0, rowheight=28, font=theme.bold_font(11))
+        style.map('Runs.Treeview', background=[('selected', theme.RUBY)], foreground=[('selected', '#FFFFFF')])
+        style.configure('Runs.Treeview.Heading', background=theme.CARD, foreground=theme.MUTED, relief='flat',
+                        borderwidth=0, padding=(8, 7), font=theme.bold_font(10))
+        style.map('Runs.Treeview.Heading', background=[('active', theme.CARD)], foreground=[('active', theme.MUTED)])
+        self.cols = ['when', 'time'] + [f'{f}_{k}' for f in FIELDS for k in ('gain', 'hour')] + ['map']
+        self.list = ttk.Treeview(body, columns=self.cols, show='headings', selectmode='extended', style='Runs.Treeview')
+        widths = {'when': 140, 'time': 70, 'meso_gain': 160, 'meso_hour': 160, 'nx_gain': 105, 'nx_hour': 115,
+                  'exp_gain': 145, 'exp_hour': 135, 'map': 220}
+        for col in self.cols:
+            name, _, kind = col.partition('_')
+            text = {'when': 'When', 'time': 'Time', 'map': 'Map'}.get(col) or \
+                f"{LABELS[name]} {'Gain' if kind == 'gain' else '/ Hr'}"
+            left = col in ('when', 'time', 'map')
+            self.list.heading(col, text=text, anchor='w' if left else 'e')
+            self.list.column(col, width=widths[col], minwidth=60, anchor='w' if left else 'e', stretch=(col == 'map'))
         scroll = ttk.Scrollbar(body, command=self.list.yview)
         self.list.configure(yscrollcommand=scroll.set)
         scroll.pack(side=tk.RIGHT, fill=tk.Y)
         self.list.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-        self.list.bind('<<ListboxSelect>>', lambda e: self._buttons())
-        self.list.bind('<Control-a>', lambda e: (self.list.select_set(0, tk.END), self._buttons(), 'break')[-1])
+        self.list.bind('<<TreeviewSelect>>', lambda e: self._buttons())
+        self.list.bind('<Control-a>', lambda e: (self.list.selection_set(self.list.get_children()), self._buttons(),
+                                                 'break')[-1])
 
         bar = tk.Frame(win, bg=theme.BG)
         bar.pack(fill=tk.X, padx=18, pady=(0, 16))
@@ -97,24 +111,31 @@ class _History:
         chosen = self.map_var.get()
         self.runs = self.all_runs if chosen == ALL_MAPS else [r for r in self.all_runs if r.get('map') == chosen]
         avg = profits.averages(self.runs) if self.runs else None
-        self.average.configure(text=('Average: ' + '   '.join(f'{LABELS[f]} {profits.fmt_rate(f, avg[f])} / Hr'
-                                                              for f in FIELDS if avg[f] is not None)) if avg else '')
-        self.list.delete(0, tk.END)
-        heads = ['When'.ljust(18), 'Time'.ljust(9)] + [f'{LABELS[f]} / Hr'.rjust(16) for f in FIELDS] + ['Map']
-        self.head.configure(text='   '.join(heads) if self.runs else '')
-        for run in reversed(self.runs):                    # newest first
-            cells = [str(run.get('when', '')).ljust(18), profits.fmt_duration(run.get('seconds', 0)).ljust(9)]
+        text = ''
+        if avg:
+            total, seconds = profits.totals(self.runs)
+            text = ('Average: ' + '   '.join(f'{LABELS[f]} {profits.fmt_rate(f, avg[f])} / Hr'
+                                             for f in FIELDS if avg[f] is not None) + '\n'
+                    + f'Total over {len(self.runs)} run{"s" if len(self.runs) != 1 else ""} '
+                      f'({profits.fmt_duration(seconds)}): '
+                    + '   '.join(f'{LABELS[f]} {profits.fmt_value(f, total[f], sign=True)}'
+                                  for f in FIELDS if total[f] is not None))
+        self.average.configure(text=text)
+        self.list.delete(*self.list.get_children())
+        for i in range(len(self.runs) - 1, -1, -1):              # newest first; the row's id is its place in self.runs
+            run = self.runs[i]
+            cells = [str(run.get('when', '')), profits.fmt_duration(run.get('seconds', 0))]
             for field in FIELDS:
-                cells.append(profits.fmt_rate(field, (run.get('hour') or {}).get(field)).rjust(16))
+                cells.append(profits.fmt_value(field, (run.get('gain') or {}).get(field), sign=True))
+                cells.append(profits.fmt_rate(field, (run.get('hour') or {}).get(field)))
             cells.append(run.get('map') or '-')
-            self.list.insert(tk.END, '   '.join(cells))
+            self.list.insert('', tk.END, iid=str(i), values=cells)
         self._confirm = None
         self._buttons()
 
     def _selected(self):
-        """The saved runs that are selected (the list shows newest first)."""
-        n = len(self.runs)
-        return [self.runs[n - 1 - i] for i in self.list.curselection() if 0 <= n - 1 - i < n]
+        """The saved runs that are selected."""
+        return [self.runs[int(i)] for i in self.list.selection() if 0 <= int(i) < len(self.runs)]
 
     def _buttons(self):
         count = len(self._selected())

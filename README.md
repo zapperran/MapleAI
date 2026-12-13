@@ -22,7 +22,7 @@ All of these use the Gameboy theme (System > Theme); there are 56 to choose from
 
 ![Profits tab, Gameboy theme](docs/screenshots/profits.png)
 
-**Past Runs (Gameboy theme):** every saved run with its map, a map filter and the average for the map you pick.
+**Past Runs (Gameboy theme):** every saved run with its own gain and its per-hour rate, its map, a map filter, and the average and the total for the map you pick.
 
 ![Past Runs window, Gameboy theme](docs/screenshots/past_runs.png)
 
@@ -121,7 +121,7 @@ All of these use the Gameboy theme (System > Theme); there are 56 to choose from
   switches when the window gets small, and a maximized window always shows the full layout. In compact mode the
   View tab shows the attack speed as three small icons (turtle, dog, rabbit).
 - **Themes:** **System > Theme** opens a picker that changes the colors while the program is open. There are 56 in
-  seven categories of eight (Crystal warm, Crystal cool, Neon, Flat and outline, Textured, Retro and Pop). Many have
+  seven categories (Crystal warm, Crystal cool, Neon, Bosses, Textured, Retro and Pop). Many have
   their own material and lettering: carbon fibre, brushed metal, stitched leather, Game Boy, NES, C64, CRT screens,
   comic halftone and more. Resting the mouse on a theme previews it, and **Colorful top buttons** gives each top
   button its own color or one theme-matched color.
@@ -139,7 +139,7 @@ All of these use the Gameboy theme (System > Theme); there are 56 to choose from
 
 1. **Install:** download the **Install zip** (named like `MapleAI_v1.2.0_Install.zip`) from the
    [latest release](../../releases/latest), unzip it, and double-click **`Install_MapleAI.bat`**. It installs
-   Python 3.10 if you don't have it, installs everything MapleAI needs (including the offline text reader used for the
+   Python 3.11 if you don't have it, installs everything MapleAI needs (including the offline text reader used for the
    Profits page) and puts a **MapleAI** shortcut on your desktop that starts it as administrator. You don't need to
    install anything yourself. If you downloaded this folder from GitHub instead, the same file is in it.
 2. **Start it** from the **MapleAI** shortcut on your desktop. (It needs administrator rights so that key presses
@@ -156,7 +156,7 @@ All of these use the Gameboy theme (System > Theme); there are 56 to choose from
    showing, and the run pauses if you close it. Anything that can't be read is shown as "-" in the report.
 6. Place your points (see below). Press **Start** (or Insert), with the game window in front.
 
-**Installing by hand instead** (only if you don't want the installer): install **Python 3.10** for Windows, run
+**Installing by hand instead** (only if you don't want the installer): install **Python 3.11** for Windows (3.10 also works), run
 `pip install -r requirements.txt` in this folder, then `python setup.py` once for the desktop shortcut. Or start
 MapleAI with `python main.py` from an administrator terminal.
 

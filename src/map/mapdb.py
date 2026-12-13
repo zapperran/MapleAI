@@ -430,6 +430,22 @@ def platform_at(hit, x, y):
     return best
 
 
+def portal_marks(hit):
+    """Where the map's visible portals are on the live minimap, [(x, y)] in px. Their green rings are on the minimap
+    all the time (or hidden under the character's marker), so Safety must not take them for a new NPC."""
+    rec = record(hit['id'])
+    if not rec:
+        return []
+    mm = rec['minimap']
+    div = 2.0 ** int(mm.get('mag', 4))
+    dx, dy = hit['off']
+    out = []
+    for name, kind, x, y, target in rec.get('portals') or []:
+        if kind == 2 and name != 'sp':
+            out.append((((x + mm['cx']) / div) * hit['sx'] - dx, ((y + mm['cy']) / div) * hit['sy'] - dy))
+    return out
+
+
 def lift_stage(hit, player, target, max_rise):
     """A platform to Rope Lift onto first when TARGET is higher above the character than one lift reaches: a platform
     the character's own platform lies under (so it can stand beneath it), at most MAX_RISE (0-1) higher, that gets
@@ -437,11 +453,13 @@ def lift_stage(hit, player, target, max_rise):
     (x, y) in 0-1 to aim at, or None when the map is not known or no such platform exists."""
     from src.map.waypoints_from_map import SURFACE_STAND
     lw, lh = hit['size']
-    cur = platform_at(hit, *player)
+    cur, goal = platform_at(hit, *player), platform_at(hit, *target)
     if cur is None:
         return None
     best, best_score = None, None
     for p in _surfaces_of(hit):
+        if goal is not None and min(p['x1'], goal['x1']) - max(p['x0'], goal['x0']) < 6.0:
+            continue                                   # the target platform must lie straight above it (the next lift)
         rise = (cur['top'] - p['top']) / lh
         if rise < 0.05 or rise > max_rise:
             continue                                   # not higher, or higher than one lift reaches

@@ -20,7 +20,7 @@ MISSED_FIGHT = 3.0          # seconds of fighting at a point whose level was not
 ZONE_TIME = 3.0             # auto routine: how long one zone is fought at while sweeping a platform (seconds)
 SMALL_LEVEL = 0.11          # auto routine: a height difference below this is no level change (ledges, hops)
 NEAR_ENOUGH = 0.12         # auto routine: on the point's level and this close counts as there (the fight roams anyway)
-BLOCK_AFTER = 5             # missed this many times in a row: skip the point for a while ...
+BLOCK_AFTER = 3             # missed this many times in a row: skip the point for a while ...
 BLOCK_TIME = 45.0           # ... this many seconds
 
 

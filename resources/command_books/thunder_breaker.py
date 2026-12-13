@@ -1115,6 +1115,12 @@ def _lift_stage(target):
         return None
 
 
+def _lift_known_too_high(target):
+    """True when the map is known, the target is higher than one lift reaches and no platform in between leads to it."""
+    return (config.player_pos[1] - target[1] > _lift_cap[0] and getattr(config.routine, '_hit', None) is not None
+            and 'no platform in between' in (_lift_said['text'] or ''))
+
+
 def _go_up(target):
     """Gets up to the platform above. Waits for the last skill to finish, lines up under the platform, Rope Lifts and
     checks that the character really rose; if not, tries a flash jump upwards, then a different spot, then jumps
@@ -1221,6 +1227,7 @@ def _air_until(target, falling, limit=1.4):
 
 
 _no_drop = {}                    # level (rounded height) -> until when drops from it are left alone
+_walk_off = {}                   # level -> until when the way down from it is to walk off the platform's edge
 NO_DROP_TIME = 90.0
 
 
@@ -1229,6 +1236,8 @@ def _go_down(target):
     A level where the drops did not work (solid floor) is left alone for a while instead of pressing Down over and over."""
     level = round(config.player_pos[1], 2)
     if time.time() < _no_drop.get(level, 0.0):
+        if time.time() < _walk_off.get(level, 0.0) and config.enabled:
+            _walk_to_x(target[0], tol=0.02, timeout=1.5)         # still on its way off the edge towards the target
         return False
     if target[1] - config.player_pos[1] <= LEVEL_STEP_MIN:
         return False                        # already level with the target or below it: there is nothing to drop to
@@ -1237,7 +1246,11 @@ def _go_down(target):
         # The map data says the platform below is not under this one: a drop from here cannot land on it, so Down is not
         # pressed at all (the same as a failed drop, without the failing)
         _no_drop[level] = time.time() + NO_DROP_TIME
-        print(f'[thunder_breaker] no drop from this level (y={level:.2f}): the target is not under it, so Down is not pressed')
+        _walk_off[level] = _no_drop[level]
+        print(f'[thunder_breaker] no drop from this level (y={level:.2f}): the target is not under it, so the character walks '
+              f'off the edge towards it instead')
+        if config.enabled:
+            _walk_to_x(target[0], tol=0.02, timeout=1.5)
         return False
     for attempt in range(2 if not _precise() else TRANSITION_TRIES):
         if not config.enabled or _rune_interrupt_for_travel():
@@ -1294,6 +1307,8 @@ def step(direction, target):
             stage = _lift_stage(target)
             if stage is not None:
                 target = stage
+            elif _lift_known_too_high(target):
+                return                          # no way up from here by lifting: the move gives this target up
         (_go_up if direction == 'up' else _go_down)(target)
         return
     _face(direction)

@@ -62,6 +62,21 @@ def _fine_timer():
         atexit.register(lambda: ctypes.windll.winmm.timeEndPeriod(1))
     except Exception:
         pass
+    try:
+        # Windows 11 stops honouring the fine clock (and slows the program down as a "background" one) while its window
+        # is minimized, hidden or covered by another window. This tells it not to, the way media players do.
+        import ctypes
+        from ctypes import wintypes
+
+        class _Throttling(ctypes.Structure):
+            _fields_ = [('Version', wintypes.ULONG), ('ControlMask', wintypes.ULONG), ('StateMask', wintypes.ULONG)]
+
+        state = _Throttling(1, 0x1 | 0x4, 0)             # execution speed + timer resolution: controlled by us, switched off
+        kernel32 = ctypes.windll.kernel32
+        kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+        kernel32.SetProcessInformation(kernel32.GetCurrentProcess(), 4, ctypes.byref(state), ctypes.sizeof(state))
+    except Exception:
+        pass
 
 
 if __name__ == '__main__':
@@ -128,7 +143,13 @@ def _wait_for_minimap(capture, grace=1.5):
     root.destroy()
 
 
+def _stamp(what, _t0=[time.time()]):
+    """Prints how long start-up has taken so far, so a slow step shows up in the log."""
+    print(f'[start] {what}: {time.time() - _t0[0]:.2f} s')
+
+
 def main():
+    _stamp('loading')
     from src.modules.bot import Bot
     from src.modules.capture import Capture
     from src.modules.notifier import Notifier
@@ -137,6 +158,7 @@ def main():
     from src.modules.tracker import Tracker
     from src.modules.gui import GUI
 
+    _stamp('modules loaded')
     bot = Bot()
     capture = Capture()
     notifier = Notifier()
@@ -148,17 +170,21 @@ def main():
     while not bot.ready:
         time.sleep(0.01)
 
+    _stamp('settings and command book ready')
     capture.start()
     # The other services only need the minimap once a run starts, so they start now, while the minimap is searched for
     for service in (notifier, listener, safety, tracker):
         service.start()
     _wait_for_minimap(capture)
+    _stamp('minimap found')
     while not all(service.ready for service in (notifier, listener, safety, tracker)):
         time.sleep(0.005)
 
     print('\n[~] Successfully initialized MapleAI')
 
+    _stamp('building the window')
     gui = GUI()
+    _stamp('window built')
     gui.start()
 
 

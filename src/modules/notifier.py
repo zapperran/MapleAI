@@ -4,7 +4,6 @@ from src.common import config, utils, sounds
 import time
 import os
 import cv2
-import pygame
 import threading
 import numpy as np
 import keyboard as kb
@@ -101,8 +100,12 @@ class Notifier:
         """Initializes this Notifier object's main thread."""
         self._rune_waiting = False          # a rune is on the map but the rune cooldown is still running
 
-        pygame.mixer.init()
-        self.mixer = pygame.mixer.music
+        # The sound system takes a moment to load and to open the audio device, and nothing needs it until the first
+        # alert, so it starts in the background while the rest of MapleAI starts.
+        self._mixer = None
+        self._mixer_error = None
+        self._mixer_thread = threading.Thread(target=self._init_mixer, daemon=True)
+        self._mixer_thread.start()
 
         self.ready = False
         self.thread = threading.Thread(target=self._main)
@@ -112,6 +115,36 @@ class Notifier:
 
         self.room_change_threshold = 0.9
         self.rune_alert_delay = 270         # 4.5 minutes
+
+    def _init_mixer(self):
+        import sys
+        try:
+            # pygame loads a large packaging helper (about 0.2 s) only to find its own data files, which it can do
+            # without it, so that helper is told to be unavailable while pygame loads
+            blocked = 'pkg_resources' not in sys.modules
+            if blocked:
+                sys.modules['pkg_resources'] = None
+            try:
+                import pygame
+            finally:
+                if blocked and sys.modules.get('pkg_resources', 0) is None:
+                    del sys.modules['pkg_resources']
+            pygame.mixer.init()
+            self._mixer = pygame.mixer.music
+        except Exception as e:
+            try:
+                import pygame
+                pygame.mixer.init()
+                self._mixer = pygame.mixer.music
+            except Exception as e2:
+                self._mixer_error = e2 or e
+
+    @property
+    def mixer(self):
+        self._mixer_thread.join()
+        if self._mixer is None:
+            raise self._mixer_error or RuntimeError('the sound system could not start')
+        return self._mixer
 
     def start(self):
         """Starts this Notifier's thread."""

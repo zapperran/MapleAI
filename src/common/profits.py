@@ -155,5 +155,17 @@ def averages(runs):
     return out
 
 
+def totals(runs):
+    """What every run in RUNS gained added up, per field, and the time they took together. A field a run could not
+    read is left out of that field's total only."""
+    out = {f: None for f in FIELDS}
+    for run in runs:
+        for field in FIELDS:
+            g = (run.get('gain') or {}).get(field)
+            if g is not None:
+                out[field] = (out[field] or 0) + g
+    return out, sum(r.get('seconds', 0) for r in runs)
+
+
 def stamp(t=None):
     return time.strftime('%Y-%m-%d %H:%M', time.localtime(t))

@@ -13,7 +13,16 @@ import queue
 import threading
 import datetime
 import tkinter as tk
-import git
+
+
+class _LazyGit:
+    """GitPython takes a noticeable moment to load, and it is only needed when System > Update is used."""
+    def __getattr__(self, name):
+        import git as _git
+        return getattr(_git, name)
+
+
+git = _LazyGit()
 from src.common import config
 from src.gui import theme
 from src.gui.interfaces import MenuBarItem, LabelFrame, Frame
