@@ -41,12 +41,18 @@ All of these use the Gameboy theme (System > Theme); there are 56 to choose from
 ## What it does
 
 - **Follows a route.** You place points on the minimap. At each point MapleAI fights, then heads for the next one.
-  The visiting order is shuffled each round, so it doesn't just ping-pong between the same two spots.
+  The visiting order is shuffled each round, so it doesn't just ping-pong between the same two spots. Each platform
+  gets a stay time that follows its size (about 8 to 11 seconds for a full floor); within it the character sweeps from
+  zone to zone, and walks only for runes and exact positioning.
 - **Fights with chains.** A background loop presses your main attack skills back to back while you travel and fight,
-  and your cooldown skills are cast as soon as they are ready. Key presses are throttled, with random hold and gap
+  also while walking, dropping, rising and in the air, and your cooldown skills are cast as soon as they are ready.
+  Skills that need the ground wait until the character lands. **Settings > Skills > Chain order** sets the order of
+  the chain, how often each skill is used (Always, Often, Sometimes, Rarely) and which skills each one can follow. Key presses are throttled, with random hold and gap
   times and a hard limit per second (Careful 6, Balanced 7 or Fast 9 presses a second).
 - **Moves quickly.** It uses flash jump (a double jump, with Up held to go higher) or, for classes that teleport,
-  Teleport. Rope Lift is used when a class has it, and flash jump with Up is the fallback.
+  Teleport. Rope Lift is used when a class has it (it fires with no stop to line up), and flash jump with Up is the fallback.
+  Ledges and small hops are not mistaken for platforms, a drop stops on the platform it aims for, and a failed drop
+  is not repeated.
 - **Handles runes.** It reads the minimap for a rune, and as soon as one shows up it stops all attacking, walks to
   the rune, lines up with it, presses your Interact key and enters the arrows. The arrow solver runs on your own PC
   from a screenshot. There is no online service and no `.env` file.
@@ -73,6 +79,10 @@ All of these use the Gameboy theme (System > Theme); there are 56 to choose from
   again (there is a tick box for this on the Profits page).
 - **Ends a run after a set time.** Tick *Maximum run time* in Settings > Safety and set the minutes: when a run lasts
   that long it ends by itself, the game is closed and a message tells you why. Each Start begins a new count.
+- **Stays out of the way.** The **activity log popup** (F9) and the **profit popup** (F11) are small windows that
+  never take the keyboard from the game. **Hide window** (F10) hides or shows the main window, and **Hide this window
+  while running** (Settings > Controls) hides it on Start and shows only the profit popup until the run ends. When
+  Safety ends a run it first saves a picture of the whole desktop in `.settings`, so you can see what happened.
 - **Plays sounds.** One sound when it starts, another when it stops, another when a rune appears and one when the
   rune cooldown buff shows up. If you start while that cooldown is already running, a short popup says so and the
   next rune is taken automatically as soon as the cooldown ends.
@@ -83,14 +93,17 @@ All of these use the Gameboy theme (System > Theme); there are 56 to choose from
   runes solved, the attack speed presets, a *Chain skills while moving* tick box and an activity log.
 - **Routing:** the routine (points and their commands), an editor for the selected point, a larger minimap, the
   current position and a list of recorded positions. Recording a position can add it to the routine for you.
-- **Settings:** the controls (Start/stop, Record position, Interact, Compact mode), the Safety reactions and the maximum run time, your in-game key bindings,
-  item buffs, pets and the skills table.
+- **Settings:** the skills table (with the Chain order window), the controls (Start/stop, Record position, Interact,
+  Compact mode, New routine, Activity log popup, Hide window, Profit popup) and two switches (*Keep out of
+  screenshots*, *Hide this window while running*), item buffs, pets and the Safety reactions with the maximum run time.
 - **Profits:** the live minimap with the same picture as the end-of-run report under it, updating while a run is
   going, with the average of every earlier run. The **Past Runs** button opens the list of saved runs, where you can
   delete selected runs or all of them. The numbers shrink to fit when the window is small or in compact mode. When you press Start it jumps to this tab and brings the window in front of
   everything (without taking the keyboard from the game); when you press Stop it goes back to the tab you were on
-  and the report appears. The window is left out of screen captures while a run is going, so it can sit over the game.
-- **File:** load a command book or a routine. **Update:** keep this folder in sync with your GitHub repo.
+  and the report appears. The window is left out of screen captures while a run is going, so it can sit over the game (turn this off with
+  *Keep out of screenshots* in Settings > Controls when you want to take pictures of MapleAI).
+- **File:** load a command book or a routine. **System:** **Update** keeps this folder in sync with your GitHub repo,
+  and **Theme** opens the theme picker.
 - **Compact mode:** the round button between the menus and the tabs (or its hotkey, F6 by default) shrinks the
   window to just the essentials of each tab and back. The layout follows the window size: drag the edges and it
   switches when the window gets small, and a maximized window always shows the full layout. In compact mode the
@@ -159,7 +172,8 @@ Things to know:
 
 ## Known limits
 
-- It does not look for monsters. It fights wherever its route takes it, so points on busy platforms matter.
+- It does not look for monsters. It fights wherever its route takes it and stays on each platform for a time that
+  follows its size, so points on busy platforms matter.
 - It can only find the minimap at the top-left of the game, and only while a map is showing (not the login screen).
 - Windows only, and the game should be running in a normal window with a fixed size.
 - Rune solving is read from the screen, so anything drawn over the four arrows can make it fail. It saves a copy
