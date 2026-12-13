@@ -8,7 +8,11 @@ character on the minimap, and plays by pressing keys, following a route of point
 
 ## Screenshots
 
-All of these use the Gameboy theme (System > Theme); there are 56 to choose from.
+All of these use the Gameboy theme (System > Theme); there are 60 to choose from.
+
+**Bosses themes (System > Theme):** twelve themes with their own shapes, textures and animated effects.
+
+![Bosses themes](docs/screenshots/boss_themes.png)
 
 **View (Gameboy theme):** the live minimap, the Live panel, the Activity Log and the attack speed presets.
 
@@ -120,8 +124,11 @@ All of these use the Gameboy theme (System > Theme); there are 56 to choose from
   window to just the essentials of each tab and back. The layout follows the window size: drag the edges and it
   switches when the window gets small, and a maximized window always shows the full layout. In compact mode the
   View tab shows the attack speed as three small icons (turtle, dog, rabbit).
-- **Themes:** **System > Theme** opens a picker that changes the colors while the program is open. There are 56 in
-  seven categories (Crystal warm, Crystal cool, Neon, Bosses, Textured, Retro and Pop). Many have
+- **Themes:** **System > Theme** opens a picker that changes the colors while the program is open. There are 60 in
+  seven categories (Crystal warm, Crystal cool, Neon, Bosses, Textured, Retro and Pop). The 12 **Bosses** themes
+  (Black Mage, Damien, Malefic Star, Seren, Kalos, Kaling, Limbo, Baldix, Bellona, Malicia, Verus Hilla and Jupiter) each have
+  their own button shapes, textures, ornaments and animated effects; the effects can be turned off with the **Theme
+  effects** tick box in the theme picker. Many have
   their own material and lettering: carbon fibre, brushed metal, stitched leather, Game Boy, NES, C64, CRT screens,
   comic halftone and more. Resting the mouse on a theme previews it, and **Colorful top buttons** gives each top
   button its own color or one theme-matched color.
