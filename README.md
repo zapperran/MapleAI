@@ -22,6 +22,10 @@ All of these use the Gameboy theme (System > Theme); there are 56 to choose from
 
 ![Profits tab, Gameboy theme](docs/screenshots/profits.png)
 
+**Past Runs (Gameboy theme):** every saved run with its map, a map filter and the average for the map you pick.
+
+![Past Runs window, Gameboy theme](docs/screenshots/past_runs.png)
+
 **Settings (Gameboy theme):** the skills table, controls, item buffs, pets and the Safety card.
 
 ![Settings tab, Gameboy theme](docs/screenshots/settings.png)
@@ -48,7 +52,7 @@ All of these use the Gameboy theme (System > Theme); there are 56 to choose from
   and places the zones on the map's real platforms, taken from the map data that comes with it (`assets/mapdata`: the
   platforms and minimap picture of each map). A map it doesn't know is read from the minimap picture instead. The map's
   name is shown in the Minimap title, in the activity log and in **Past Runs**. When the map changes, the zones are
-  cleared and placed again for the new map. **File > Reset Zones** drops points you saved by hand for a map and uses the
+  cleared and placed again for the new map. **File > New Routine** (or its key) drops points you saved by hand for a map and uses the
   map data again.
 - **Fights with chains.** A background loop presses your main attack skills back to back while you travel and fight,
   also while walking, dropping, rising and in the air, and your cooldown skills are cast as soon as they are ready.
@@ -110,7 +114,7 @@ All of these use the Gameboy theme (System > Theme); there are 56 to choose from
   everything (without taking the keyboard from the game); when you press Stop the report appears and the page
   stays where it is. The window is left out of screen captures while a run is going, so it can sit over the game (turn this off with
   *Keep out of screenshots* in Settings > Controls when you want to take pictures of MapleAI).
-- **File:** load a command book or a routine, or reset the zones of the map you are on. **System:** **Update** keeps this folder in sync with your GitHub repo,
+- **File:** load a command book or a routine, or start a new routine (this also drops the points saved for the map you are on, so the map data places the zones again). **System:** **Update** keeps this folder in sync with your GitHub repo,
   and **Theme** opens the theme picker.
 - **Compact mode:** the round button between the menus and the tabs (or its hotkey, F6 by default) shrinks the
   window to just the essentials of each tab and back. The layout follows the window size: drag the edges and it

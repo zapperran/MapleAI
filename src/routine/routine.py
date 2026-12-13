@@ -224,7 +224,7 @@ class Routine:
                     settings.skill_rotation_duration = float(getattr(settings, 'skill_rotation_duration', 5.0) or 5.0)
                     self.auto_mode, self.auto_source = False, None
                     print(f'\n[~] Loaded {len(self.sequence)} saved points for this map.'
-                          + (" They are used instead of the map data's zones: File > Reset Zones places new ones."
+                          + (" They are used instead of the map data's zones: File > New Routine places new ones."
                              if self._hit else ''))
                     loaded = bool(self.sequence)
         except Exception as e:
@@ -249,6 +249,16 @@ class Routine:
         print(f"[~] Saved routine to '{basename(file_path)}'.")
 
     def clear(self):
+        """New Routine: forgets the points, including the ones saved for the map on screen, so the next Start places
+        fresh zones from the map data."""
+        if not self.path:
+            try:
+                k = self.cache_key or mapcache.live_key()
+                if k:
+                    mapcache.forget(k)
+            except Exception:
+                pass
+        self.cache_key = None
         self.index = 0
         self.set([])
         self.dirty = False
