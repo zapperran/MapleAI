@@ -1077,6 +1077,8 @@ class Card(ttk.Frame):
 
     _count = 0
     _uid_count = 0
+    _queue = []                # panels waiting for their picture
+    _pump_job = None
 
     def __init__(self, parent, name, **kwargs):
         self._uid = Card._uid_count
@@ -1093,6 +1095,8 @@ class Card(ttk.Frame):
         self._size = (0, 0)
         self._img = None
         self._pending = None
+        self._dirty = False                   # the picture is older than the size
+        self._cover = None                    # a flat stand-in drawn while the size is changing
         self._item = self._bg.create_image(0, 0, anchor='nw')
         self._index = TITLE_BY_NAME.get(name)
         if self._index is None:
@@ -1101,6 +1105,7 @@ class Card(ttk.Frame):
         self._title = None
         self.set_title(name)
         self.bind('<Configure>', self._resize, add='+')
+        self.bind('<Map>', self._mapped, add='+')
 
     def add_info(self, text):
         """Puts a small (i) in the top right corner of the panel; hovering over it shows TEXT."""
@@ -1132,19 +1137,62 @@ class Card(ttk.Frame):
         self._bg.place_configure(x=-self._pad[0], y=-self._pad[1], width=size[0], height=size[1])
         self._place_title()
         tk.Misc.lift(self._title)
-        # Draw at once the first time (so the panel is never blank); while the size is still changing,
-        # wait until it settles instead of building an image for every in-between size.
+        # Draw at once the first time (so the panel is never blank). While the size is changing, only a flat
+        # stand-in is stretched (a few canvas coordinates, instant); the real picture is built once the size has
+        # settled, one panel per tick, so dragging an edge never waits for any picture.
         if self._img is None:
             self._draw()
+            return
+        self._dirty = True
+        w, h = size
+        if self._cover is None:
+            self._cover = self._bg.create_rectangle(0, 0, w - 1, h - 1, width=1)
         else:
-            if self._pending is not None:
-                self.after_cancel(self._pending)
-            self._pending = self.after(40, self._draw)
+            self._bg.coords(self._cover, 0, 0, w - 1, h - 1)
+        self._bg.itemconfigure(self._cover, fill=CARD, outline=lighten(RIM, 0.2), state='normal')
+        if self._pending is not None:
+            self.after_cancel(self._pending)
+        self._pending = self.after(90, self._settled)
+
+    def _settled(self):
+        self._pending = None
+        if not self.winfo_viewable():
+            return                            # drawn when the page is shown again (see _mapped)
+        Card._queue.append(self)
+        if Card._pump_job is None:
+            Card._pump_job = self.after(1, Card._pump)
+
+    @classmethod
+    def _pump(cls):
+        """Builds one waiting panel picture per tick, so the window stays responsive while many redraw."""
+        cls._pump_job = None
+        last = None
+        while cls._queue:
+            card = cls._queue.pop(0)
+            try:
+                if card._dirty:
+                    card._draw()
+                last = card
+            except tk.TclError:
+                continue
+            break
+        if cls._queue and last is not None:
+            try:
+                cls._pump_job = last.after(1, cls._pump)
+            except tk.TclError:
+                cls._queue.clear()
+
+    def _mapped(self, e=None):
+        if self._dirty and self._pending is None and self not in Card._queue:
+            self._settled()
 
     def _draw(self):
         self._pending = None
+        self._dirty = False
         self._img = panel_image(self._size[0], self._size[1], tint=self._neon())
         self._bg.itemconfigure(self._item, image=self._img)
+        if self._cover is not None:
+            self._bg.itemconfigure(self._cover, state='hidden')
 
     def retheme(self):
         self._bg.configure(bg=bg_of(self.master))
@@ -1152,9 +1200,12 @@ class Card(ttk.Frame):
             self._draw()
 
     def flush(self):
-        """Draws a size change that is still waiting for its short delay, right now."""
-        if self._pending is not None:
-            self.after_cancel(self._pending)
+        """Draws a size change that is still waiting, right now."""
+        if self._dirty:
+            if self._pending is not None:
+                self.after_cancel(self._pending)
+            if self in Card._queue:
+                Card._queue.remove(self)
             self._draw()
 
     def configure(self, cnf=None, **kwargs):
@@ -1257,6 +1308,8 @@ class Well(tk.Canvas):
         w, h = max(self.winfo_width(), 30), max(self.winfo_height(), 30)
         self.itemconfigure(self._img, image=rounded_image(w, h, INSET, BORDER, radius=self._radius))
         self.tag_lower(self._img)
+        if getattr(self, '_cover', None) is not None:
+            self.itemconfigure(self._cover, state='hidden')
 
     def _resize(self, e):
         size = (max(e.width, 30), max(e.height, 30))
@@ -1266,10 +1319,17 @@ class Well(tk.Canvas):
         self.itemconfigure(self._win, width=max(1, size[0] - 2 * self._pad), height=max(1, size[1] - 2 * self._pad))
         if first:
             self._draw()                          # never blank the first time
-        else:                                     # while the size is changing, draw once it settles
-            if self._pending is not None:
-                self.after_cancel(self._pending)
-            self._pending = self.after(40, self._draw)
+            return
+        w, h = size                               # while the size changes: a flat stand-in, the picture once it settles
+        if getattr(self, '_cover', None) is None:
+            self._cover = self.create_rectangle(0, 0, w - 1, h - 1)
+            self.tag_lower(self._cover, self._win)
+        else:
+            self.coords(self._cover, 0, 0, w - 1, h - 1)
+        self.itemconfigure(self._cover, fill=INSET, outline=BORDER, state='normal')
+        if self._pending is not None:
+            self.after_cancel(self._pending)
+        self._pending = self.after(90, self._draw)
 
 
 # ---- plain tk buttons become glass buttons -------------------------------------------------------

@@ -5,6 +5,8 @@ from src.gui.settings.item_buffs import ItemBuffs
 from src.gui.settings.bindings import Controls
 from src.gui.settings.safety import SafetyCard
 from src.gui.settings.skills import Skills, Frequent, SkillsModel
+import tkinter as tk
+from src.gui import theme
 from src.gui.interfaces import Tab, Frame
 
 
@@ -40,6 +42,31 @@ class Settings(Tab):
         self.safety = SafetyCard(right)
         self.safety.grid(row=3, column=0, columnspan=2, sticky='nsew')
         self.update_class_bindings()
+        self._min = {}
+        self._fit_job = None
+        self.bind('<Map>', lambda e: self._later(), add='+')
+        theme.on_retheme(self._later)
+
+    def _later(self):
+        if self._fit_job is None:
+            try:
+                self._fit_job = self.after_idle(self._fit_rows)
+            except tk.TclError:
+                pass
+
+    def _fit_rows(self):
+        """Controls and Item buffs are never squeezed below what their contents need, whatever the window size
+        or font (they used to shrink with the window and cut off the key boxes and dropdowns)."""
+        self._fit_job = None
+        try:
+            self.right.update_idletasks()
+            for row, card in ((0, self.controls), (1, self.item_buffs)):
+                need = card.winfo_reqheight() + 10
+                if self._min.get(row) != need:
+                    self._min[row] = need
+                    self.right.rowconfigure(row, minsize=need)
+        except tk.TclError:
+            pass
 
     def set_compact(self, on):
         """Compact: the skill table is hidden; the controls, item buffs, pets and the frequent skill stay,

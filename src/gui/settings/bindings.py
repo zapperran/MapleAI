@@ -46,6 +46,9 @@ class Controls(LabelFrame):
                       '(less for the computer to draw while you play).\n\n'
                       'Hide this window while running hides it when you press Start and brings it back when the run '
                       'ends; the profit popup shows meanwhile.\n\n'
+                      'Keep out of screenshots keeps MapleAI\'s windows out of screen captures while a run is going '
+                      'and while they sit over the minimap, so they can never be read in place of it. Turn it off '
+                      'to take pictures of MapleAI.\n\n'
                       'Leave any key except Start / stop, Record position and Interact empty to turn it off.')
         rows = (('Start / stop', config.listener, 'Start/stop', False),
                 ('Record position', config.listener, 'Record position', False),
@@ -55,14 +58,16 @@ class Controls(LabelFrame):
                 ('Activity log popup', config.listener, 'Log popup', True),
                 ('Hide window', config.listener, 'Hide window', True),
                 ('Profit popup', config.listener, 'Profit popup', True))
-        self.hide_run = tk.BooleanVar(value=prefs.get('hide_on_run', False))
-        ttk.Checkbutton(self, text='Hide this window while running (only the profit popup shows)',
-                        variable=self.hide_run, command=lambda: prefs.set('hide_on_run', bool(self.hide_run.get()))
-                        ).pack(side=tk.BOTTOM, anchor='w', padx=8, pady=(4, 0))
+        # the two switches share one row (a second row would take the space the key boxes need)
+        switches = Frame(self)
+        switches.pack(side=tk.BOTTOM, fill='x', padx=8, pady=(4, 0))
         self.guard = tk.BooleanVar(value=bool(prefs.get('hide_from_capture', True)))
-        ttk.Checkbutton(self, text='Keep MapleAI out of screenshots while running (turn off to take screenshots)',
-                        variable=self.guard, command=lambda: config.gui.set_capture_guard(self.guard.get())
-                        ).pack(side=tk.BOTTOM, anchor='w', padx=8, pady=(4, 0))
+        ttk.Checkbutton(switches, text='Keep out of screenshots', variable=self.guard,
+                        command=lambda: config.gui.set_capture_guard(self.guard.get())).pack(side=tk.LEFT)
+        self.hide_run = tk.BooleanVar(value=prefs.get('hide_on_run', False))
+        ttk.Checkbutton(switches, text='Hide this window while running', variable=self.hide_run,
+                        command=lambda: prefs.set('hide_on_run', bool(self.hide_run.get()))
+                        ).pack(side=tk.LEFT, padx=(24, 0))
         grid = Frame(self)
         grid.pack(fill='both', expand=True)
         grid.columnconfigure((0, 1), weight=1, uniform='c')

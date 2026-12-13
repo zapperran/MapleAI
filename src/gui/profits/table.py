@@ -42,7 +42,12 @@ class ProfitTable(LabelFrame):
 
     def _resized(self, event):
         self.note.configure(wraplength=max(220, event.width - 70))
-        self.after_idle(self._fit)
+        if getattr(self, '_fit_job', None) is None:            # once per pause, not once per pixel of a drag
+            self._fit_job = self.after(100, self._fit_later)
+
+    def _fit_later(self):
+        self._fit_job = None
+        self._fit()
 
     def _fit(self):
         """Every number gets the largest font (down to 8) that still fits its column, so a window that is small or in

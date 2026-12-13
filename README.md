@@ -8,23 +8,35 @@ character on the minimap, and plays by pressing keys, following a route of point
 
 ## Screenshots
 
-All of these use the Neon Blue Red theme (System > Theme); there are 42 to choose from.
+All of these use the Gameboy theme (System > Theme); there are 56 to choose from.
 
-**View (Neon Blue Red theme):** the live minimap, the Live panel, the Activity Log and the attack speed presets.
+**View (Gameboy theme):** the live minimap, the Live panel, the Activity Log and the attack speed presets.
 
-![View tab, Neon Blue Red theme](docs/screenshots/view.png)
+![View tab, Gameboy theme](docs/screenshots/view.png)
 
-**Routing (Neon Blue Red theme):** the minimap with its zones, the routine and the recorded positions.
+**Routing (Gameboy theme):** the minimap with its zones, the routine and the recorded positions.
 
-![Routing tab, Neon Blue Red theme](docs/screenshots/edit.png)
+![Routing tab, Gameboy theme](docs/screenshots/edit.png)
 
-**Settings (Neon Blue Red theme):** the skills table, controls, item buffs, pets and the Safety card.
+**Profits (Gameboy theme):** the live minimap, the current run with its running average and the Past Runs button.
 
-![Settings tab, Neon Blue Red theme](docs/screenshots/settings.png)
+![Profits tab, Gameboy theme](docs/screenshots/profits.png)
 
-**Profits (Neon Blue Red theme):** the live minimap, the current run with its running average and the Past Runs button.
+**Settings (Gameboy theme):** the skills table, controls, item buffs, pets and the Safety card.
 
-![Profits tab, Neon Blue Red theme](docs/screenshots/profits.png)
+![Settings tab, Gameboy theme](docs/screenshots/settings.png)
+
+**Chain order (Gameboy theme):** the order of the chain skills, how often each is used and which skills each follows.
+
+![Chain order window, Gameboy theme](docs/screenshots/chain_order.png)
+
+**Theme picker (System > Theme):** the categories, the themes in each, and a preview of the one under the mouse.
+
+![Theme picker, Gameboy theme](docs/screenshots/theme_picker.png)
+
+**MapleAI on GitHub (System > Update):** keeps this folder in step with your repo.
+
+![MapleAI on GitHub window, Gameboy theme](docs/screenshots/github.png)
 
 ## What it does
 
@@ -83,9 +95,11 @@ All of these use the Neon Blue Red theme (System > Theme); there are 42 to choos
   window to just the essentials of each tab and back. The layout follows the window size: drag the edges and it
   switches when the window gets small, and a maximized window always shows the full layout. In compact mode the
   View tab shows the attack speed as three small icons (turtle, dog, rabbit).
-- **Themes:** the **Theme** menu changes the colors while the program is open. There are thirteen, from the default
-  ruby to high contrast ones (Neon Yellow, Neon Green, Neon Red, Neon Blue, High Contrast), Neon Blue Red and Rainbow, where every
-  panel gets its own neon color.
+- **Themes:** **System > Theme** opens a picker that changes the colors while the program is open. There are 56 in
+  seven categories of eight (Crystal warm, Crystal cool, Neon, Flat and outline, Textured, Retro and Pop). Many have
+  their own material and lettering: carbon fibre, brushed metal, stitched leather, Game Boy, NES, C64, CRT screens,
+  comic halftone and more. Resting the mouse on a theme previews it, and **Colorful top buttons** gives each top
+  button its own color or one theme-matched color.
 
 ## Setting it up
 
