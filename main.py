@@ -35,6 +35,24 @@ if __name__ == '__main__' and _already_running():
         pass
     sys.exit(0)
 
+def _fine_timer():
+    """Windows rounds every sleep up to about 15.6 ms unless a program asks for a finer clock (Python 3.10 does not), so
+    a 25 ms wait took about 31 ms and the screen was read about 22 times a second instead of about 38. This asks for 1 ms
+    for as long as MapleAI runs."""
+    if sys.platform != 'win32':
+        return
+    try:
+        import atexit
+        import ctypes
+        ctypes.windll.winmm.timeBeginPeriod(1)
+        atexit.register(lambda: ctypes.windll.winmm.timeEndPeriod(1))
+    except Exception:
+        pass
+
+
+if __name__ == '__main__':
+    _fine_timer()
+
 from src.gui import console
 console.install()          # keep a copy of everything printed: in the window's activity log and in mapleai.log
 

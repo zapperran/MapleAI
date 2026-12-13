@@ -561,6 +561,8 @@ class Capture:
                 cd_was = None      # was the rune cooldown showing at the last look? (None: not looked yet)
                 scale_seen, rescan_at = None, 0.0
                 spent, looks, perf_at = 0.0, 0, time.time() + PERF_EVERY
+                full_t = small_t = 0.0
+                fulls = smalls = 0
                 while True:
                     if not self.calibrated:
                         break
@@ -569,9 +571,12 @@ class Capture:
                     now = time.time()
                     if now >= next_full:
                         # Whole game window (rune solver, alerts), then crop the minimap out of it
+                        t_grab = time.perf_counter()
                         self.frame = self.screenshot()
                         if self.frame is None:
                             continue
+                        full_t += time.perf_counter() - t_grab
+                        fulls += 1
                         next_full = now + (FULL_FRAME_EVERY if running else FULL_FRAME_EVERY_IDLE)
                         try:
                             config.rune_cooldown.update(self.frame, min_interval=0.4)     # is the rune cooldown icon showing?
@@ -609,9 +614,12 @@ class Capture:
                         minimap = self.frame[mm_tl[1]:mm_br[1], mm_tl[0]:mm_br[0]].copy()
                     else:
                         # Only the minimap area: a small fraction of the pixels
+                        t_grab = time.perf_counter()
                         minimap = self._grab_minimap(mm_region)
                         if minimap is None:
                             continue
+                        small_t += time.perf_counter() - t_grab
+                        smalls += 1
 
                     # Determine the player's position
                     # The marker's size does not change while the minimap stays the same, so after it has been found only
@@ -655,11 +663,16 @@ class Capture:
 
                     if running and time.time() >= perf_at:
                         if looks:
-                            print(f'[perf] looking for the character: {spent / looks * 1000:.1f} ms each, '
-                                  f'{looks / PERF_EVERY:.0f} looks/s')
+                            print(f'[perf] {looks / PERF_EVERY:.0f} looks/s; character {spent / looks * 1000:.1f} ms, '
+                                  f'whole-window grab {full_t / max(1, fulls) * 1000:.1f} ms ({fulls / PERF_EVERY:.1f}/s), '
+                                  f'minimap grab {small_t / max(1, smalls) * 1000:.1f} ms ({smalls / PERF_EVERY:.0f}/s)')
                         spent, looks, perf_at = 0.0, 0, time.time() + PERF_EVERY
+                        full_t = small_t = 0.0
+                        fulls = smalls = 0
                     elif not running:
                         spent, looks, perf_at = 0.0, 0, time.time() + PERF_EVERY
+                        full_t = small_t = 0.0
+                        fulls = smalls = 0
                     time.sleep(MINIMAP_EVERY if running else MINIMAP_EVERY_IDLE)
 
     def _grab_minimap(self, region):
